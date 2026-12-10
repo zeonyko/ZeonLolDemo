@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   FACTION_COLOR,
-  FACTION_LABEL,
   createSandboxUnit,
   defaultPreviewOverlays,
   type PreviewOverlayFlags,
@@ -686,15 +685,32 @@ export function Preview2D({
   return (
     <div className="subpanel preview-subpanel">
       <div className="preview-toolbar">
-        <div className="faction-legend compact">
-          {(['enemy', 'ally', 'neutral', 'self'] as const).map((f) => (
-            <span key={f} className="legend-item">
-              <i style={{ background: FACTION_COLOR[f] }} />
-              {FACTION_LABEL[f]}
-            </span>
-          ))}
-        </div>
-        <div className="preview-overlay-toggles" title="按技能语义分层显示">
+        <span
+          className={`preview-aim-mode ${model.isSingleTarget ? 'lock' : model.needsAimDirection ? 'dir' : ''}`}
+          title={
+            model.isSingleTarget
+              ? '点敌军锁定，子弹追目标'
+              : model.needsAimDirection
+                ? '右键（手机：选中施法者后点地）改朝向，子弹沿朝向飞'
+                : '点地移动，右键瞄准'
+          }
+        >
+          {model.isSingleTarget
+            ? '锁敌'
+            : model.needsAimDirection
+              ? '方向'
+              : '自身'}
+        </span>
+        <label className="preview-check">
+          <input
+            type="checkbox"
+            checked={autoAim}
+            onChange={(e) => onAutoAimChange(e.target.checked)}
+          />
+          自动朝向
+        </label>
+        <span className="toolbar-sep" />
+        <div className="preview-overlay-toggles">
           <label
             className={`preview-check${castUseful ? '' : ' dimmed'}`}
             title="CastRange：能不能放出去。自身技 / 射程0 默认关"
@@ -704,7 +720,7 @@ export function Preview2D({
               checked={overlays.castRange}
               onChange={() => toggleOverlay('castRange')}
             />
-            施法距离
+            射程
           </label>
           <label
             className={`preview-check${model.hasShapeHits ? '' : ' dimmed'}`}
@@ -751,103 +767,86 @@ export function Preview2D({
               checked={overlays.damageFloat}
               onChange={() => toggleOverlay('damageFloat')}
             />
-            命中飘字
+            飘字
           </label>
         </div>
-        <span
-          className={`preview-aim-mode ${model.isSingleTarget ? 'lock' : model.needsAimDirection ? 'dir' : ''}`}
-          title={
-            model.isSingleTarget
-              ? '普攻/单体：点敌军锁定，子弹追目标'
-              : model.needsAimDirection
-                ? '方向技：右键改朝向，子弹沿朝向飞'
-                : '自身技'
-          }
-        >
-          {model.isSingleTarget
-            ? '瞄准 · 锁敌'
-            : model.needsAimDirection
-              ? '瞄准 · 方向'
-              : '瞄准 · 自身'}
-        </span>
-        <label className="preview-check">
-          <input
-            type="checkbox"
-            checked={autoAim}
-            onChange={(e) => onAutoAimChange(e.target.checked)}
-          />
-          {model.needsAimDirection ? '朝向跟敌军' : '自动朝向锁敌'}
-        </label>
+        <span className="toolbar-sep" />
         <button
           type="button"
-          className={selectedId === 'caster' ? 'primary' : undefined}
+          className={selectedId === 'caster' ? 'primary' : 'ghost'}
           onClick={() => {
             setSelectedId('caster')
             canvasRef.current?.focus()
           }}
         >
-          选中施法者
+          施法者
         </button>
-        <div className="preview-add-units" title="向场景追加测试单位">
+        <div
+          className="btn-group preview-add-units"
+          title={playing ? '播放中不能增删单位' : '添加测试单位'}
+        >
           <button
             type="button"
-            className="ghost"
+            className="btn-add"
             disabled={playing}
             onClick={() => addUnit('enemy')}
           >
-            +敌军
+            + 敌
           </button>
           <button
             type="button"
-            className="ghost"
+            className="btn-add"
             disabled={playing}
             onClick={() => addUnit('ally')}
           >
-            +友军
+            + 友
           </button>
           <button
             type="button"
-            className="ghost"
+            className="btn-add"
             disabled={playing}
             onClick={() => addUnit('neutral')}
           >
-            +中立
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            disabled={
-              playing ||
-              !selectedId ||
-              selectedId === 'caster' ||
-              !units.some((u) => u.id === selectedId)
-            }
-            title="删除当前选中的非施法者单位"
-            onClick={removeSelectedUnit}
-          >
-            删单位
+            + 中立
           </button>
         </div>
+        <button
+          type="button"
+          className="btn-del"
+          disabled={
+            playing ||
+            !selectedId ||
+            selectedId === 'caster' ||
+            !units.some((u) => u.id === selectedId)
+          }
+          title="删除选中的单位"
+          onClick={removeSelectedUnit}
+        >
+          删除
+        </button>
+        <span className="toolbar-sep" />
         <span className="preview-zoom-readout" ref={zoomLabelRef}>
           100%
         </span>
-        <button type="button" className="ghost" onClick={fitToRange}>
-          适配射程
+        <button
+          type="button"
+          className="ghost"
+          title="缩放到能看全射程"
+          onClick={fitToRange}
+        >
+          适配
         </button>
         <button type="button" className="ghost" onClick={resetView}>
-          复位视角
+          复位
         </button>
-        <button type="button" className="ghost" onClick={resetSandbox}>
+        <button
+          type="button"
+          className="ghost"
+          title="单位回到默认站位"
+          onClick={resetSandbox}
+        >
           重置站位
         </button>
-        <span className="legend-tip">
-          {model.isSingleTarget
-            ? '点敌军锁定 · 子弹追目标（与朝向无关）'
-            : model.needsAimDirection
-              ? '右键改朝向 · 子弹沿朝向飞'
-              : '点地移动 · 右键瞄准'}
-          {playing ? ' · 播放中布局锁定' : ''}
-        </span>
       </div>
       <div
         className={`preview-canvas-wrap${focused ? ' focused' : ''}`}

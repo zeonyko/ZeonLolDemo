@@ -68,6 +68,16 @@ export function SkillLibrary({
     setEditingId(null)
   }
 
+  function removeFolder(folderId: string) {
+    const folder = library.folders.find((f) => f.id === folderId)
+    if (!folder) return
+    if (!window.confirm(`删除文件夹「${folder.name}」？技能会回到未分类。`)) {
+      return
+    }
+    onLibraryChange(deleteFolder(library, folderId))
+    if (focusedFolderId === folderId) setFocusedFolderId(null)
+  }
+
   useEffect(() => {
     if (!hotkeysArmed) return
     const onKey = (e: KeyboardEvent) => {
@@ -91,20 +101,12 @@ export function SkillLibrary({
       }
       if (e.key === 'Delete') {
         e.preventDefault()
-        if (
-          !window.confirm(
-            `删除文件夹「${folder.name}」？技能只会回到未分类。`,
-          )
-        ) {
-          return
-        }
-        onLibraryChange(deleteFolder(library, focusedFolderId))
-        setFocusedFolderId(null)
+        removeFolder(folder.id)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hotkeysArmed, focusedFolderId, library, onLibraryChange])
+  })
 
   const uncategorizedId = '__uncategorized__'
   const uncategorized = skillsInFolder(null)
@@ -126,17 +128,17 @@ export function SkillLibrary({
         <div className="library-search-actions">
           <button
             type="button"
+            className="btn-add"
             onClick={() => {
               const name = window.prompt('新文件夹名称', '新分类')
               if (!name?.trim()) return
               onLibraryChange(createFolder(library, name.trim()))
             }}
           >
-            新建文件夹
+            + 文件夹
           </button>
           <span className="pill">{filtered.length}</span>
         </div>
-        <div className="hint">F2 重命名文件夹 · Delete 删除 · 双击名称也可改名</div>
       </div>
       <div className="library-scroll tree-root">
         {rootFolders.map((folder) => {
@@ -165,7 +167,7 @@ export function SkillLibrary({
                     e.stopPropagation()
                     startRename(folder.id, folder.name)
                   }}
-                  title="单击折叠/展开 · 双击或 F2 重命名 · Delete 删除"
+                  title="双击或 F2 重命名"
                 >
                   <span className="tree-caret" data-open={!isCollapsed} />
                   <span
@@ -191,6 +193,34 @@ export function SkillLibrary({
                     </span>
                   )}
                 </button>
+                {editingId !== folder.id && (
+                  <span className="row-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="重命名"
+                      aria-label="重命名"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        startRename(folder.id, folder.name)
+                      }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      title="删除文件夹"
+                      aria-label="删除文件夹"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        removeFolder(folder.id)
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
               </div>
               {!isCollapsed && (
                 <div
@@ -220,7 +250,7 @@ export function SkillLibrary({
                     />
                   ))}
                   {kids.length === 0 && (
-                    <div className="tree-empty">拖技能到此文件夹</div>
+                    <div className="tree-empty">空</div>
                   )}
                 </div>
               )}

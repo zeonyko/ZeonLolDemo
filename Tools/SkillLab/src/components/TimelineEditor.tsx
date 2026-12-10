@@ -379,12 +379,6 @@ export function TimelineEditor({
       (hiddenTracks.includes(t.id) || !visibleTracks.includes(t.id)),
   )
 
-  const selectedClip =
-    selected &&
-    (selected.side === 'logic'
-      ? file.Logic.Clips[selected.index]
-      : file.Presentation?.Clips?.[selected.index])
-
   return (
     <div className="timeline-shell">
       <div className="timeline-toolbar-bar">
@@ -392,10 +386,10 @@ export function TimelineEditor({
           <div className="add-clip-wrap">
             <button
               type="button"
-              className="primary"
+              className="btn-add"
               onClick={() => setAddMenuOpen((v) => !v)}
             >
-              + 添加 Clip
+              + Clip
             </button>
             {addMenuOpen && (
               <div className="add-clip-menu">
@@ -415,14 +409,16 @@ export function TimelineEditor({
           </div>
           <button
             type="button"
+            className="btn-del"
             disabled={!selected}
+            title="删除选中的 Clip（Delete）"
             onClick={() => {
               if (!selected) return
               onDeleteClip(selected)
               onSelect(null)
             }}
           >
-            删除 Clip
+            删除
           </button>
           <select
             className="track-add-select"
@@ -436,7 +432,7 @@ export function TimelineEditor({
             }}
           >
             <option value="" disabled>
-              + 添加轨道
+              + 轨道
             </option>
             {hiddenAddable.map((t) => (
               <option key={t.id} value={t.id}>
@@ -445,15 +441,19 @@ export function TimelineEditor({
             ))}
             {hiddenAddable.length === 0 && (
               <option value="" disabled>
-                轨道已全部显示
+                已全部显示
               </option>
             )}
           </select>
         </div>
 
         <div className="timeline-zoombar">
-          <span className="zoom-label">缩放</span>
-          <button type="button" onClick={() => zoomBy(0.8)}>
+          <button
+            type="button"
+            className="icon-btn"
+            title="缩小"
+            onClick={() => zoomBy(0.8)}
+          >
             −
           </button>
           <input
@@ -465,21 +465,27 @@ export function TimelineEditor({
             value={pxPerSec}
             onChange={(e) => setZoom(Number(e.target.value))}
           />
-          <button type="button" onClick={() => zoomBy(1.25)}>
+          <button
+            type="button"
+            className="icon-btn"
+            title="放大"
+            onClick={() => zoomBy(1.25)}
+          >
             +
           </button>
-          <span className="zoom-readout">{Math.round(pxPerSec)} px/s</span>
-          <button type="button" onClick={fitZoom}>
+          <button type="button" className="ghost" onClick={fitZoom}>
             适配
           </button>
+          <span
+            className="help-dot"
+            title={'滚轮：上下滚动\nShift+滚轮：左右滚动\nCtrl+滚轮：缩放\n双击轨道空白：添加 Clip\nDelete：删除选中 Clip'}
+          >
+            ?
+          </span>
         </div>
-        <span className="timeline-hint-inline">
-          滚轮上下 · Shift+左右 · Ctrl+缩放 · 双击轨道空白添加 · Delete 删除
-        </span>
       </div>
 
       <div className="phase-legend">
-        <span>阶段轨颜色（独立色板）</span>
         <span>
           <i style={{ background: PHASE_CLIP_COLORS.windup }} />
           前摇
@@ -544,8 +550,8 @@ export function TimelineEditor({
                   <span className="track-label-text">{meta.label}</span>
                   <button
                     type="button"
-                    className="ghost track-remove-btn"
-                    title="删除/隐藏轨道"
+                    className="icon-btn danger track-remove-btn"
+                    title="隐藏轨道"
                     onClick={(e) => {
                       e.stopPropagation()
                       hideTrack(trackId)
@@ -610,28 +616,6 @@ export function TimelineEditor({
         </div>
       </div>
 
-      {selectedClip && selected && (
-        <div className="timeline-selection-bar">
-          <span>
-            选中 · {clipKindHint(selectedClip, selected.side)} ·{' '}
-            {selectedClip.Key || 'Clip'} · {selectedClip.Time.toFixed(3)}s →{' '}
-            {(
-              selectedClip.Time + (selectedClip.Duration || 0)
-            ).toFixed(3)}
-            s · Track {selectedClip.Track}
-          </span>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              onDeleteClip(selected)
-              onSelect(null)
-            }}
-          >
-            删除
-          </button>
-        </div>
-      )}
     </div>
   )
 }

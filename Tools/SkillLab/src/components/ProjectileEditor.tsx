@@ -52,17 +52,14 @@ export function ProjectileEditor({
   return (
     <div className="projectile-editor">
       <div className="ide-panel-head">
-        <span>
-          子弹编辑 · {logic.Name}
-          {dirty ? '（未导出）' : ''}
-        </span>
-        <span className="pill">Projectile_{logic.ProjectileId}.json</span>
+        <span>子弹 · {logic.Name}</span>
+        {dirty && <span className="pill warn">未导出</span>}
       </div>
 
       <div className="projectile-editor-body">
         <section className="module-card">
           <div className="row-between">
-            <h3>试射模式</h3>
+            <h3>试射</h3>
             <div className="seg-toggle">
               <button
                 type="button"
@@ -80,9 +77,6 @@ export function ProjectileEditor({
               </button>
             </div>
           </div>
-          <p className="hint">
-            下方场景按此模式试射当前草稿。方向飞沿朝向；锁敌飞追锁定目标。
-          </p>
         </section>
 
         <section className="module-card">
@@ -260,7 +254,6 @@ export function ProjectileEditor({
               />
             </div>
           </div>
-          <p className="hint">预览走廊宽优先用 Width；CollisionShape 供运行时碰撞。</p>
         </section>
 
         <section className="module-card">
@@ -406,9 +399,9 @@ export function ProjectileEditor({
         </section>
 
         <section className="module-card">
-          <h3>被引用技能</h3>
+          <h3>引用它的技能</h3>
           {usedBy.length === 0 ? (
-            <div className="hint">暂无技能引用此 ProjectileId</div>
+            <div className="hint">无</div>
           ) : (
             <ul className="debug-list">
               {usedBy.map((s) => (

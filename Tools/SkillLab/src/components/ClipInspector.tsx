@@ -47,9 +47,7 @@ export function ClipInspectorBody({
 
   if (!clip || !selected) {
     return (
-      <div className="empty-soft">
-        在时间轴选中 Clip 后，在此编辑时间与执行参数。也可切到「技能配置」改目标/冷却等固定项。
-      </div>
+      <div className="empty-soft">在时间轴选中一个 Clip</div>
     )
   }
 
@@ -152,51 +150,51 @@ export function ClipInspectorBody({
           onPatchClip={onPatchClip}
         />
       )}
-
-      {(category === 'vfx' ||
-        category === 'audio' ||
-        category === 'animation' ||
-        category === 'camera') && (
-        <Section title="表现提示">
-          <p className="hint">
-            表现轨只改时刻与 Key/Param；模块资源名写在 Param。时间调度由 Timeline
-            负责，不改变技能 JSON Schema。
-          </p>
-        </Section>
-      )}
-
-      <details className="inspect-advanced">
-        <summary>条件触发（预留）</summary>
-        <p className="hint">
-          第一版保留字段位：后续可挂「命中时 / 未命中时 / 状态旗标」等条件，不恢复节点图。
-        </p>
-        <div className="field-grid">
-          <div className="field full">
-            <label>执行条件</label>
-            <select disabled defaultValue="none">
-              <option value="none">无条件执行</option>
-              <option value="onHit">命中目标时</option>
-              <option value="onMiss">未命中时</option>
-            </select>
-          </div>
-        </div>
-      </details>
     </>
   )
 }
 
 function Section({
   title,
+  action,
   children,
 }: {
   title: string
+  action?: ReactNode
   children: ReactNode
 }) {
   return (
     <section className="inspect-section">
-      <h4>{title}</h4>
+      {action ? (
+        <div className="section-head">
+          <h4>{title}</h4>
+          {action}
+        </div>
+      ) : (
+        <h4>{title}</h4>
+      )}
       {children}
     </section>
+  )
+}
+
+function RemoveButton({
+  title,
+  onClick,
+}: {
+  title: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="icon-btn danger"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+    >
+      ×
+    </button>
   )
 }
 
@@ -250,13 +248,10 @@ function HitParams({
   return (
     <>
       <Section title="判定内容">
-        <p className="hint">
-          同一 Hit Clip 可挂多个判定体、区域与弹道。预览会按时间轴时刻一并结算。
-        </p>
         <div className="hit-add-row">
           <button
             type="button"
-            className="primary"
+            className="btn-add"
             onClick={() =>
               patchHit((h) => ({
                 ...h,
@@ -268,6 +263,7 @@ function HitParams({
           </button>
           <button
             type="button"
+            className="btn-add"
             onClick={() =>
               patchHit((h) => ({
                 ...h,
@@ -279,6 +275,7 @@ function HitParams({
           </button>
           <button
             type="button"
+            className="btn-add"
             onClick={() =>
               patchHit((h) => ({
                 ...h,
@@ -292,37 +289,27 @@ function HitParams({
             + 弹道
           </button>
         </div>
-        <div className="hit-summary-line">
-          判定体 {shapes.length} · 区域 {areas.length} · 弹道 {projectiles.length}
-        </div>
+        {shapes.length === 0 && areas.length === 0 && projectiles.length === 0 && (
+          <p className="hint">暂无内容</p>
+        )}
       </Section>
-
-      {shapes.length === 0 && areas.length === 0 && projectiles.length === 0 && (
-        <Section title="空判定">
-          <p className="hint">还没有内容，请用上方按钮添加判定体或区域。</p>
-        </Section>
-      )}
 
       {shapes.map((shape, shapeIndex) => (
         <Section
           key={`shape-${shapeIndex}`}
           title={`判定体 ${shapeIndex + 1}${shape.Name ? ` · ${shape.Name}` : ''}`}
-        >
-          <div className="row-between" style={{ marginBottom: 8 }}>
-            <span className="hint">ShapeHits[{shapeIndex}]</span>
-            <button
-              type="button"
-              className="ghost"
+          action={
+            <RemoveButton
+              title="删除判定体"
               onClick={() =>
                 patchHit((h) => ({
                   ...h,
                   ShapeHits: (h.ShapeHits ?? []).filter((_, i) => i !== shapeIndex),
                 }))
               }
-            >
-              删除判定体
-            </button>
-          </div>
+            />
+          }
+        >
           <div className="field-grid">
             <div className="field full">
               <label>名称</label>
@@ -452,8 +439,7 @@ function HitParams({
               />
             </div>
             <p className="hint" style={{ gridColumn: '1 / -1' }}>
-              盒子从锚点沿朝向往前铺 [0→SizeX]，不是围着脚底居中。OffsetZ=0
-              时贴着施法者往前伸。
+              盒子从锚点沿朝向向前延伸 SizeX
             </p>
             <div className="field">
               <label>伤害</label>
@@ -500,22 +486,18 @@ function HitParams({
         <Section
           key={`area-${areaIndex}`}
           title={`区域 ${areaIndex + 1}${area.Name ? ` · ${area.Name}` : ''}`}
-        >
-          <div className="row-between" style={{ marginBottom: 8 }}>
-            <span className="hint">AreaSpawns[{areaIndex}]</span>
-            <button
-              type="button"
-              className="ghost"
+          action={
+            <RemoveButton
+              title="删除区域"
               onClick={() =>
                 patchHit((h) => ({
                   ...h,
                   AreaSpawns: (h.AreaSpawns ?? []).filter((_, i) => i !== areaIndex),
                 }))
               }
-            >
-              删除区域
-            </button>
-          </div>
+            />
+          }
+        >
           <div className="field-grid">
             <div className="field full">
               <label>名称</label>
@@ -674,25 +656,35 @@ function HitParams({
       {projectiles.map((spawn, spawnIndex) => (
         <Section
           key={`proj-${spawnIndex}`}
-          title={`弹道 ${spawnIndex + 1} · #${spawn.ProjectileId}`}
+          title={`弹道 ${spawnIndex + 1}`}
+          action={
+            <span className="section-actions">
+              {onOpenProjectile && (
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={
+                    !projectileItems.some((p) => p.id === spawn.ProjectileId)
+                  }
+                  onClick={() => onOpenProjectile(spawn.ProjectileId)}
+                >
+                  编辑子弹
+                </button>
+              )}
+              <RemoveButton
+                title="删除弹道"
+                onClick={() =>
+                  patchHit((h) => ({
+                    ...h,
+                    ProjectileSpawns: (h.ProjectileSpawns ?? []).filter(
+                      (_, i) => i !== spawnIndex,
+                    ),
+                  }))
+                }
+              />
+            </span>
+          }
         >
-          <div className="row-between" style={{ marginBottom: 8 }}>
-            <span className="hint">ProjectileSpawns[{spawnIndex}]</span>
-            <button
-              type="button"
-              className="ghost"
-              onClick={() =>
-                patchHit((h) => ({
-                  ...h,
-                  ProjectileSpawns: (h.ProjectileSpawns ?? []).filter(
-                    (_, i) => i !== spawnIndex,
-                  ),
-                }))
-              }
-            >
-              删除弹道
-            </button>
-          </div>
           <div className="field-grid">
             <div className="field full">
               <label>投射物</label>
@@ -722,16 +714,6 @@ function HitParams({
               </select>
             </div>
           </div>
-          {onOpenProjectile && (
-            <button
-              type="button"
-              style={{ marginTop: 8 }}
-              disabled={!projectileItems.some((p) => p.id === spawn.ProjectileId)}
-              onClick={() => onOpenProjectile(spawn.ProjectileId)}
-            >
-              编辑子弹
-            </button>
-          )}
         </Section>
       ))}
     </>

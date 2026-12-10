@@ -779,7 +779,7 @@ export default function App() {
               setTime(0)
             }}
           >
-            停到开头
+            开头
           </button>
           <button
             type="button"
@@ -864,15 +864,16 @@ export default function App() {
             <option value={0.05}>0.05s</option>
             <option value={0.1}>0.1s</option>
           </select>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() =>
-              patchLayout({ showPresentation: !layout.showPresentation })
-            }
-          >
-            {layout.showPresentation ? '隐藏表现轨' : '显示表现轨'}
-          </button>
+          <label className="toolbar-check" title="时间轴显示动画 / 特效等表现轨">
+            <input
+              type="checkbox"
+              checked={layout.showPresentation}
+              onChange={(e) =>
+                patchLayout({ showPresentation: e.target.checked })
+              }
+            />
+            表现轨
+          </label>
         </div>
       </header>
 
@@ -966,7 +967,7 @@ export default function App() {
                   onOpenSkill={openSkillWorkspace}
                 />
               ) : (
-                <div className="empty-soft">在左侧子弹库选择或新建一颗子弹</div>
+                <div className="empty-soft">选择或新建一颗子弹</div>
               )}
             </div>
           )}
@@ -974,8 +975,7 @@ export default function App() {
           {!view.debugMaximized && workspace === 'skill' && (
             <div className="ide-timeline-main">
               <div className="ide-panel-head">
-                <span>技能时间轴 · 核心编辑区</span>
-                <span className="pill">多轨道并行 · Clip 驱动</span>
+                <span>时间轴</span>
               </div>
               <TimelineEditor
                 file={draft}
@@ -1196,7 +1196,7 @@ export default function App() {
                         弹道 {frame.projectiles.length}
                       </div>
                       {frame.projectiles.length === 0 ? (
-                        <div className="muted">当前时刻无飞行子弹</div>
+                        <div className="muted">无</div>
                       ) : (
                         <ul className="debug-list">
                           {frame.projectiles.map((p) => (
@@ -1220,7 +1220,7 @@ export default function App() {
                         Buff {frame.buffs.length}
                       </div>
                       {frame.buffs.length === 0 ? (
-                        <div className="muted">当前无 Buff</div>
+                        <div className="muted">无</div>
                       ) : (
                         <ul className="debug-list">
                           {frame.buffs.map((b) => {
@@ -1252,9 +1252,7 @@ export default function App() {
                         命中流水 {frame.hitLog.length}
                       </div>
                       {frame.hitLog.length === 0 ? (
-                        <div className="muted">
-                          尚无命中。方向技：把敌军摆在朝向射线内并播放。
-                        </div>
+                        <div className="muted">无</div>
                       ) : (
                         <ul className="debug-list">
                           {frame.hitLog.map((h, i) => (

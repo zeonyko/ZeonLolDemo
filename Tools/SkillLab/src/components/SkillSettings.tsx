@@ -12,12 +12,6 @@ export function SkillSettings({ file, onPatchLogic }: Props) {
 
   return (
     <div className="skill-settings-panel">
-      <div className="settings-summary">
-        {TARGET_TYPE_LABELS[logic.AllowedTargets] ?? logic.AllowedTargets} ·{' '}
-        {SKILL_TYPE_LABELS[logic.Type] ?? logic.Type} · CD {logic.Cooldown}s ·
-        蓝 {logic.CostMana}
-      </div>
-
       <section className="inspect-section">
         <h4>技能信息</h4>
         <div className="field-grid">
@@ -59,7 +53,7 @@ export function SkillSettings({ file, onPatchLogic }: Props) {
         <h4>目标选择</h4>
         <div className="field-grid">
           <div className="field full">
-            <label>瞄准 AllowedTargets</label>
+            <label>瞄准方式</label>
             <select
               value={logic.AllowedTargets}
               onChange={(e) =>
@@ -118,7 +112,7 @@ export function SkillSettings({ file, onPatchLogic }: Props) {
             </select>
           </div>
           <div className="field">
-            <label>冷却时间</label>
+            <label>冷却</label>
             <input
               type="number"
               step="0.1"
@@ -129,7 +123,7 @@ export function SkillSettings({ file, onPatchLogic }: Props) {
             />
           </div>
           <div className="field">
-            <label>资源消耗（蓝）</label>
+            <label>耗蓝</label>
             <input
               type="number"
               value={logic.CostMana}
@@ -139,15 +133,15 @@ export function SkillSettings({ file, onPatchLogic }: Props) {
             />
           </div>
           <div className="field">
-            <label>打断 / 眩晕可放</label>
+            <label>眩晕时</label>
             <select
               value={logic.CanCastInStun ? 1 : 0}
               onChange={(e) =>
                 onPatchLogic({ CanCastInStun: Number(e.target.value) === 1 })
               }
             >
-              <option value={0}>眩晕不可放</option>
-              <option value={1}>眩晕可放</option>
+              <option value={0}>不可放</option>
+              <option value={1}>可放</option>
             </select>
           </div>
         </div>

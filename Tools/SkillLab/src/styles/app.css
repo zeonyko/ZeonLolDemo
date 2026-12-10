@@ -2839,3 +2839,162 @@ button.linkish:hover {
 .ide-mobile.mp-preview .ide-toolbar-actions {
   display: none;
 }
+
+/* ========== 统一按钮：新增 / 删除 / 图标 ========== */
+button.btn-add {
+  color: var(--accent);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+button.btn-add:hover:not(:disabled) {
+  background: var(--accent-dim);
+}
+
+button.btn-del {
+  color: var(--text-dim);
+  background: transparent;
+}
+
+button.btn-del:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+button.icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font-size: 14px;
+  line-height: 1;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-faint);
+}
+
+button.icon-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+button.icon-btn.danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.btn-group {
+  display: inline-flex;
+  flex: none;
+}
+
+.btn-group > button {
+  border-radius: 0;
+}
+
+.btn-group > button + button {
+  margin-left: -1px;
+}
+
+.btn-group > button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.btn-group > button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-head h4 {
+  margin: 0;
+}
+
+.inspect-section > .section-head {
+  margin-bottom: 8px;
+}
+
+.row-actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.tree-folder-row:hover .row-actions,
+.tree-folder.focused .row-actions,
+.ide-mobile .row-actions {
+  opacity: 1;
+}
+
+.toolbar-sep {
+  width: 1px;
+  height: 18px;
+  flex: none;
+  background: var(--line);
+}
+
+.section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.section-actions > button.ghost {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.help-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--text-faint);
+  font-size: 11px;
+  cursor: help;
+}
+
+.help-dot:hover {
+  color: var(--text);
+  border-color: var(--text-faint);
+}
+
+.dirty-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: middle;
+}
+
+.tree-folder-row .icon-btn {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+}
+
+.timeline-toolbar-bar .timeline-zoombar {
+  padding: 0;
+  border-bottom: none;
+  flex-wrap: nowrap;
+}
+
+.pill.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}

@@ -32,54 +32,53 @@ export function ProjectileLibrary({
   }, [items, query])
 
   return (
-    <div className="skill-library projectile-library">
-      <div className="library-toolbar">
+    <div className="library-inner">
+      <div className="library-search-block">
         <input
-          className="library-search"
-          placeholder="搜索子弹 ID / 名称"
+          className="search"
+          placeholder="搜索名称 / ID"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button type="button" className="primary" onClick={onCreate}>
-          新建
-        </button>
+        <div className="library-search-actions">
+          <button type="button" className="btn-add" onClick={onCreate}>
+            + 新建
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={selectedId == null}
+            title="复制选中的子弹"
+            onClick={() => selectedId != null && onDuplicate(selectedId)}
+          >
+            复制
+          </button>
+          <span className="pill">{filtered.length}</span>
+        </div>
       </div>
-      <ul className="library-tree">
-        <li className="library-folder open">
-          <div className="library-folder-row">
-            <span className="folder-label">Config/Projectiles</span>
-            <span className="folder-count">{filtered.length}</span>
-          </div>
-          <ul className="library-skills">
-            {filtered.map((item) => {
-              const active = item.id === selectedId
-              const dirty = dirtyIds.has(item.id)
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={`library-skill${active ? ' active' : ''}`}
-                    onClick={() => onSelect(item.id)}
-                    onDoubleClick={() => onDuplicate(item.id)}
-                    title="双击复制"
-                  >
-                    <span className="skill-id">{item.id}</span>
-                    <span className="skill-name">
-                      {item.name}
-                      {item.ephemeral ? ' · 新' : ''}
-                      {dirty ? ' ·' : ''}
-                    </span>
-                    {dirty && <span className="dirty-dot" title="未导出" />}
-                  </button>
-                </li>
-              )
-            })}
-            {filtered.length === 0 && (
-              <li className="library-empty">没有匹配的子弹</li>
-            )}
-          </ul>
-        </li>
-      </ul>
+      <div className="library-scroll tree-root">
+        {filtered.map((item, index) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`tree-file${item.id === selectedId ? ' active' : ''}${index === filtered.length - 1 ? ' last' : ''}`}
+            onClick={() => onSelect(item.id)}
+            title={`${item.name}\n${item.id} · ${item.fileName}`}
+          >
+            <span className="tree-branch" aria-hidden />
+            <span className="tree-file-glyph" aria-hidden />
+            <span className="tree-file-name">
+              {item.name}
+              {item.ephemeral ? ' · 新' : ''}
+              {dirtyIds.has(item.id) && (
+                <span className="dirty-dot" title="未导出" />
+              )}
+            </span>
+            <span className="tree-file-id">{item.id}</span>
+          </button>
+        ))}
+        {filtered.length === 0 && <div className="tree-empty">无匹配</div>}
+      </div>
     </div>
   )
 }

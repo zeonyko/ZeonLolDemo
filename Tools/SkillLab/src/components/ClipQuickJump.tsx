@@ -66,7 +66,7 @@ export function ClipQuickJump({
     <div className={`clip-quick-jump${compact ? ' compact' : ''}`}>
       <div className="clip-quick-jump-head">
         <span className="clip-picker-label">
-          {compact ? '精简时间轴 · Clip 定位' : 'Clip 快速定位'}
+          Clip
         </span>
         <div className="clip-quick-jump-nav">
           <button
