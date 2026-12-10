@@ -226,12 +226,17 @@ export default function App() {
     }
   }, [aftermathActive, playing, sandboxModel])
 
-  // 余波上已无 Buff、无飞行弹 → 收束
+  // 余波上已无 Buff、无飞行弹 → 只停表，保留偏移（清零会回到技能终点，Buff 又冒出来）
   useEffect(() => {
     if (!aftermathActive || !frame) return
     const liveBolts = frame.projectiles.some((p) => !p.impacted)
     if (frame.buffs.length === 0 && !liveBolts && aftermath > 0.05) {
-      clearAftermath()
+      setAftermathActive(false)
+      lastAftermathTsRef.current = null
+      if (aftermathRafRef.current != null) {
+        cancelAnimationFrame(aftermathRafRef.current)
+        aftermathRafRef.current = null
+      }
     }
   }, [aftermathActive, frame, aftermath])
 
@@ -514,7 +519,9 @@ export default function App() {
             {time.toFixed(3)}s / {duration.toFixed(2)}s
             {aftermathActive
               ? ` · 余波 +${aftermath.toFixed(2)}s`
-              : ''}
+              : aftermath > 0.05
+                ? ' · 余波结束'
+                : ''}
           </span>
         </div>
         <div className="ide-toolbar-actions">
@@ -738,7 +745,7 @@ export default function App() {
                     facing={sandboxAutoAim ? frame.facing : sandboxFacing}
                     autoAim={sandboxAutoAim}
                     playing={playing}
-                    aftermath={aftermath}
+                    aftermath={aftermathActive ? aftermath : 0}
                     lockedTargetId={lockedTargetId}
                     onFacingChange={setSandboxFacing}
                     onAutoAimChange={setSandboxAutoAim}
