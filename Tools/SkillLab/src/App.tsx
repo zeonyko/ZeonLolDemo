@@ -5,6 +5,7 @@ import { PropertyDock } from './components/PropertyDock'
 import { SkillLibrary } from './components/SkillLibrary'
 import { Splitter } from './components/SplitPane'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
+import { WinChromeButton } from './components/WinChrome'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
 import {
@@ -480,13 +481,11 @@ export default function App() {
             <>
               <div className="ide-side-head">
                 <span>技能库</span>
-                <button
-                  type="button"
-                  className="ghost"
+                <WinChromeButton
+                  kind="min"
+                  title="折叠技能库"
                   onClick={() => patchLayout({ libraryCollapsed: true })}
-                >
-                  收起
-                </button>
+                />
               </div>
               <SkillLibrary
                 items={catalog}
@@ -589,34 +588,30 @@ export default function App() {
                   调试信息
                 </button>
               </div>
-              <div className="ide-debug-actions">
+              <div className="ide-debug-actions win-chrome-group">
                 <span className="time-readout faint">
                   {time.toFixed(3)}s
                 </span>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() =>
-                    patchLayout({
-                      debugMaximized: !layout.debugMaximized,
-                      debugCollapsed: false,
-                    })
-                  }
-                >
-                  {layout.debugMaximized ? '还原' : '最大化'}
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
+                <WinChromeButton
+                  kind="min"
+                  title={layout.debugCollapsed ? '展开' : '折叠'}
                   onClick={() =>
                     patchLayout({
                       debugCollapsed: !layout.debugCollapsed,
                       debugMaximized: false,
                     })
                   }
-                >
-                  {layout.debugCollapsed ? '展开' : '折叠'}
-                </button>
+                />
+                <WinChromeButton
+                  kind={layout.debugMaximized ? 'restore' : 'max'}
+                  title={layout.debugMaximized ? '向下还原' : '最大化'}
+                  onClick={() =>
+                    patchLayout({
+                      debugMaximized: !layout.debugMaximized,
+                      debugCollapsed: false,
+                    })
+                  }
+                />
               </div>
             </div>
             {!layout.debugCollapsed && (

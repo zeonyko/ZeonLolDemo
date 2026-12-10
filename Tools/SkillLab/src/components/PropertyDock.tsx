@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ClipInspectorBody } from './ClipInspector'
 import { SkillSettings } from './SkillSettings'
+import { WinChromeButton } from './WinChrome'
 import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
 
 export type PropertyTab = 'settings' | 'clip'
@@ -61,9 +62,11 @@ export function PropertyDock({
           </button>
         </div>
         {onToggleCollapse && (
-          <button type="button" className="ghost" onClick={onToggleCollapse}>
-            收起
-          </button>
+          <WinChromeButton
+            kind="min"
+            title="折叠属性面板"
+            onClick={onToggleCollapse}
+          />
         )}
       </div>
 

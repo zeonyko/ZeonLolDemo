@@ -1456,14 +1456,108 @@ button:disabled {
   margin: 0;
 }
 
-.icon-btn {
-  padding: 2px 6px;
-  font-size: 11px;
-  opacity: 0.55;
+.tree-folder.focused > .tree-folder-row {
+  background: color-mix(in srgb, var(--accent-dim) 55%, transparent);
 }
 
-.tree-folder-row:hover .icon-btn {
-  opacity: 1;
+.tree-folder.focused .tree-folder-toggle {
+  color: var(--accent);
+}
+
+/* Windows 风格窗口按钮 */
+.win-chrome-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.win-chrome-btn {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.win-chrome-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.win-chrome-btn.win-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+
+.win-chrome-glyph {
+  display: block;
+  position: relative;
+  pointer-events: none;
+}
+
+.win-min .win-chrome-glyph {
+  width: 10px;
+  height: 1px;
+  background: currentColor;
+}
+
+.win-max .win-chrome-glyph {
+  width: 10px;
+  height: 10px;
+  border: 1px solid currentColor;
+  background: transparent;
+}
+
+.win-restore .win-chrome-glyph {
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  background: transparent;
+  margin-top: 2px;
+  margin-right: 2px;
+}
+
+.win-restore .win-chrome-glyph::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-bottom: none;
+  border-left: none;
+  background: transparent;
+}
+
+.win-close .win-chrome-glyph {
+  width: 10px;
+  height: 10px;
+}
+
+.win-close .win-chrome-glyph::before,
+.win-close .win-chrome-glyph::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 1px;
+  height: 10px;
+  background: currentColor;
+}
+
+.win-close .win-chrome-glyph::before {
+  transform: rotate(45deg);
+}
+
+.win-close .win-chrome-glyph::after {
+  transform: rotate(-45deg);
 }
 
 .faction-legend {

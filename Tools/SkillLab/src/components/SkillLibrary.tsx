@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { SkillListItem } from '../data/catalog'
 import {
   createFolder,
@@ -27,6 +27,8 @@ export function SkillLibrary({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
+  const [focusedFolderId, setFocusedFolderId] = useState<string | null>(null)
+  const [hotkeysArmed, setHotkeysArmed] = useState(false)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -54,6 +56,7 @@ export function SkillLibrary({
   }
 
   function startRename(id: string, name: string) {
+    setFocusedFolderId(id)
     setEditingId(id)
     setDraftName(name)
   }
@@ -65,12 +68,54 @@ export function SkillLibrary({
     setEditingId(null)
   }
 
+  useEffect(() => {
+    if (!hotkeysArmed) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const typing =
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      if (typing) return
+      if (!focusedFolderId || focusedFolderId === '__uncategorized__') return
+
+      const folder = library.folders.find((f) => f.id === focusedFolderId)
+      if (!folder) return
+
+      if (e.key === 'F2') {
+        e.preventDefault()
+        startRename(folder.id, folder.name)
+        return
+      }
+      if (e.key === 'Delete') {
+        e.preventDefault()
+        if (
+          !window.confirm(
+            `删除文件夹「${folder.name}」？技能只会回到未分类。`,
+          )
+        ) {
+          return
+        }
+        onLibraryChange(deleteFolder(library, focusedFolderId))
+        setFocusedFolderId(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hotkeysArmed, focusedFolderId, library, onLibraryChange])
+
   const uncategorizedId = '__uncategorized__'
   const uncategorized = skillsInFolder(null)
   const uncategorizedCollapsed = !!collapsed[uncategorizedId]
 
   return (
-    <div className="library-inner">
+    <div
+      className="library-inner"
+      onPointerEnter={() => setHotkeysArmed(true)}
+      onPointerLeave={() => setHotkeysArmed(false)}
+    >
       <div className="library-search-block">
         <input
           className="search"
@@ -91,20 +136,36 @@ export function SkillLibrary({
           </button>
           <span className="pill">{filtered.length}</span>
         </div>
-        <div className="hint">仅展示分类，不写入技能 JSON</div>
+        <div className="hint">F2 重命名文件夹 · Delete 删除 · 双击名称也可改名</div>
       </div>
       <div className="library-scroll tree-root">
         {rootFolders.map((folder) => {
           const kids = skillsInFolder(folder.id)
           const isCollapsed = !!collapsed[folder.id]
+          const focused = focusedFolderId === folder.id
           return (
-            <div key={folder.id} className="tree-folder">
-              <div className="tree-folder-row">
+            <div
+              key={folder.id}
+              className={`tree-folder${focused ? ' focused' : ''}`}
+            >
+              <div
+                className="tree-folder-row"
+                onClick={() => setFocusedFolderId(folder.id)}
+              >
                 <button
                   type="button"
                   className="tree-folder-toggle"
-                  onClick={() => toggle(folder.id)}
-                  title={isCollapsed ? '展开' : '折叠'}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setFocusedFolderId(folder.id)
+                    toggle(folder.id)
+                  }}
+                  onDoubleClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    startRename(folder.id, folder.name)
+                  }}
+                  title="单击折叠/展开 · 双击或 F2 重命名 · Delete 删除"
                 >
                   <span className="tree-caret" data-open={!isCollapsed} />
                   <span
@@ -130,30 +191,6 @@ export function SkillLibrary({
                     </span>
                   )}
                 </button>
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  title="重命名"
-                  onClick={() => startRename(folder.id, folder.name)}
-                >
-                  改
-                </button>
-                <button
-                  type="button"
-                  className="ghost icon-btn"
-                  title="删除文件夹"
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        `删除文件夹「${folder.name}」？技能只会回到未分类。`,
-                      )
-                    )
-                      return
-                    onLibraryChange(deleteFolder(library, folder.id))
-                  }}
-                >
-                  删
-                </button>
               </div>
               {!isCollapsed && (
                 <div
@@ -176,7 +213,10 @@ export function SkillLibrary({
                       item={item}
                       active={selectedId === item.id}
                       isLast={index === kids.length - 1}
-                      onSelect={onSelect}
+                      onSelect={(id) => {
+                        setFocusedFolderId(null)
+                        onSelect(id)
+                      }}
                     />
                   ))}
                   {kids.length === 0 && (
@@ -193,7 +233,10 @@ export function SkillLibrary({
             <button
               type="button"
               className="tree-folder-toggle muted"
-              onClick={() => toggle(uncategorizedId)}
+              onClick={() => {
+                setFocusedFolderId(uncategorizedId)
+                toggle(uncategorizedId)
+              }}
             >
               <span className="tree-caret" data-open={!uncategorizedCollapsed} />
               <span
@@ -222,7 +265,10 @@ export function SkillLibrary({
                   item={item}
                   active={selectedId === item.id}
                   isLast={index === uncategorized.length - 1}
-                  onSelect={onSelect}
+                  onSelect={(id) => {
+                    setFocusedFolderId(null)
+                    onSelect(id)
+                  }}
                 />
               ))}
               {uncategorized.length === 0 && (
