@@ -66,12 +66,11 @@ export function SkillLibrary({
   }
 
   return (
-    <aside className="panel library">
-      <div className="panel-title">
-        <span>技能库</span>
-        <span className="pill">{filtered.length}</span>
-      </div>
-      <div style={{ padding: 10, display: 'grid', gap: 8 }}>
+    <div className="library-inner">
+      <div className="library-search-block">
+        <div className="row-between" style={{ marginBottom: 6 }}>
+          <span className="pill">{filtered.length}</span>
+        </div>
         <input
           className="search"
           placeholder="搜索名称 / ID"
@@ -90,7 +89,7 @@ export function SkillLibrary({
         </button>
         <div className="hint">仅展示分类，不写入技能 JSON</div>
       </div>
-      <div className="panel-body">
+      <div className="library-scroll">
         {rootFolders.map((folder) => {
           const kids = skillsInFolder(folder.id)
           const isCollapsed = collapsed[folder.id]
@@ -193,7 +192,7 @@ export function SkillLibrary({
           </div>
         </div>
       </div>
-    </aside>
+    </div>
   )
 }
 
