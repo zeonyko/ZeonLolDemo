@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   FACTION_COLOR,
   FACTION_LABEL,
+  createSandboxUnit,
   defaultPreviewOverlays,
   type PreviewOverlayFlags,
   type SandboxFrame,
@@ -237,16 +238,20 @@ export function Preview2D({
         }
         const unitBuffs = frame.buffs.filter((b) => b.unitId === unit.id)
         if (unitBuffs.length) {
-          const label = unitBuffs.map((b) => b.name).join(' · ')
           ctx.font = '10px IBM Plex Mono, monospace'
-          const tw = ctx.measureText(label).width
-          ctx.fillStyle = 'rgba(11,14,19,0.82)'
-          ctx.fillRect(s.x - tw / 2 - 4, s.y - 34, tw + 8, 14)
-          ctx.strokeStyle = FACTION_COLOR[unit.faction]
-          ctx.strokeRect(s.x - tw / 2 - 4, s.y - 34, tw + 8, 14)
-          ctx.fillStyle = '#e8eef7'
           ctx.textAlign = 'center'
-          ctx.fillText(label, s.x, s.y - 24)
+          unitBuffs.forEach((b, i) => {
+            const remain = Math.max(0, b.until - frame.time)
+            const label = `${b.name} ${remain.toFixed(1)}s`
+            const tw = ctx.measureText(label).width
+            const top = s.y - 34 - i * 16
+            ctx.fillStyle = 'rgba(11,14,19,0.86)'
+            ctx.fillRect(s.x - tw / 2 - 4, top - 10, tw + 8, 14)
+            ctx.strokeStyle = FACTION_COLOR[unit.faction]
+            ctx.strokeRect(s.x - tw / 2 - 4, top - 10, tw + 8, 14)
+            ctx.fillStyle = remain < 0.35 ? '#ffd36a' : '#e8eef7'
+            ctx.fillText(label, s.x, top)
+          })
           ctx.textAlign = 'start'
         }
       }
@@ -563,6 +568,15 @@ export function Preview2D({
         setSelectedId('caster')
         return
       }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selected.faction === 'self') return
+        e.preventDefault()
+        const id = selected.id
+        onUnitsChange(unitsRef.current.filter((u) => u.id !== id))
+        setSelectedId('caster')
+        if (lockedTargetId === id) onLockTarget(null)
+        return
+      }
 
       let dx = 0
       let dy = 0
@@ -593,7 +607,15 @@ export function Preview2D({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focused, selectedId, onUnitsChange, onFacingChange, onAutoAimChange])
+  }, [
+    focused,
+    selectedId,
+    lockedTargetId,
+    onUnitsChange,
+    onFacingChange,
+    onAutoAimChange,
+    onLockTarget,
+  ])
 
   function resetView() {
     viewRef.current = { panX: 0, panY: 0, scale: BASE_SCALE }
@@ -623,6 +645,25 @@ export function Preview2D({
     onAutoAimChange(true)
     onFacingChange(0)
     setSelectedId('caster')
+  }
+
+  function addUnit(faction: 'enemy' | 'ally' | 'neutral') {
+    if (playing) return
+    const caster = units.find((u) => u.faction === 'self')
+    const next = createSandboxUnit(units, faction, caster)
+    onUnitsChange([...units, next])
+    setSelectedId(next.id)
+    canvasRef.current?.focus()
+  }
+
+  function removeSelectedUnit() {
+    if (playing) return
+    if (!selectedId || selectedId === 'caster') return
+    const next = units.filter((u) => u.id !== selectedId)
+    if (next.length === units.length) return
+    onUnitsChange(next)
+    setSelectedId('caster')
+    if (lockedTargetId === selectedId) onLockTarget(null)
   }
 
   function toggleOverlay(key: keyof PreviewOverlayFlags) {
@@ -736,6 +777,46 @@ export function Preview2D({
         >
           选中施法者
         </button>
+        <div className="preview-add-units" title="向场景追加测试单位">
+          <button
+            type="button"
+            className="ghost"
+            disabled={playing}
+            onClick={() => addUnit('enemy')}
+          >
+            +敌军
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={playing}
+            onClick={() => addUnit('ally')}
+          >
+            +友军
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={playing}
+            onClick={() => addUnit('neutral')}
+          >
+            +中立
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={
+              playing ||
+              !selectedId ||
+              selectedId === 'caster' ||
+              !units.some((u) => u.id === selectedId)
+            }
+            title="删除当前选中的非施法者单位"
+            onClick={removeSelectedUnit}
+          >
+            删单位
+          </button>
+        </div>
         <span className="preview-zoom-readout" ref={zoomLabelRef}>
           100%
         </span>

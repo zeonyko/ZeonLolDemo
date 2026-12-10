@@ -29,6 +29,7 @@ export function loadSandboxLayout(skillId?: number): SandboxLayoutState {
     const saved = skillId != null ? all[String(skillId)] : undefined
     if (!saved?.units?.length) return fallback
     const defaults = defaultSandboxUnits()
+    const defaultIds = new Set(defaults.map((d) => d.id))
     const units = defaults.map((d) => {
       const found = saved.units.find((u) => u.id === d.id)
       if (!found) return { ...d }
@@ -39,6 +40,15 @@ export function loadSandboxLayout(skillId?: number): SandboxLayoutState {
         hp: d.maxHp,
       }
     })
+    // 保留用户手动追加的单位（不在默认表内）
+    for (const u of saved.units) {
+      if (defaultIds.has(u.id) || u.faction === 'self') continue
+      units.push({
+        ...u,
+        hp: u.maxHp || u.hp || 600,
+        maxHp: u.maxHp || u.hp || 600,
+      })
+    }
     return {
       units,
       facing: Number.isFinite(saved.facing) ? saved.facing : 0,

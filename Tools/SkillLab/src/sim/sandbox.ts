@@ -1,5 +1,8 @@
 import { buffName } from '../data/buffs'
-import { findProjectile } from '../data/projectiles'
+import {
+  findProjectile,
+  type ProjectileFile,
+} from '../data/projectiles'
 import type { SkillClip, SkillConfigFile, SkillShapeHitPayload } from '../types/skill'
 import { clipEnd, skillDuration } from '../types/skill'
 
@@ -116,6 +119,8 @@ export interface SandboxModel {
   hasProjectiles: boolean
   /** 主弹道宽度，方向走廊预览用 */
   projectileWidth: number
+  /** 会话内子弹草稿，预览优先读这里 */
+  projectileOverrides?: Record<number, ProjectileFile>
 }
 
 /** 预览图层：语义不同，默认按技能内容开关 */
@@ -173,15 +178,63 @@ function factionMatchesRelation(faction: Faction, relation: number): boolean {
 export function defaultSandboxUnits(): SandboxUnit[] {
   return [
     { id: 'caster', label: 'P', faction: 'self', x: 0, y: 0, hp: 1000, maxHp: 1000 },
+    // 敌军：前排弧线 + 后排
     { id: 'e1', label: '01', faction: 'enemy', x: 3.2, y: 0, hp: 800, maxHp: 800 },
-    { id: 'e2', label: '02', faction: 'enemy', x: 2.4, y: 1.4, hp: 800, maxHp: 800 },
-    { id: 'e3', label: '03', faction: 'enemy', x: 2.4, y: -1.4, hp: 800, maxHp: 800 },
-    { id: 'a1', label: 'A1', faction: 'ally', x: -1.2, y: 1.6, hp: 900, maxHp: 900 },
-    { id: 'n1', label: 'N1', faction: 'neutral', x: 1.0, y: -2.2, hp: 600, maxHp: 600 },
+    { id: 'e2', label: '02', faction: 'enemy', x: 2.6, y: 1.5, hp: 800, maxHp: 800 },
+    { id: 'e3', label: '03', faction: 'enemy', x: 2.6, y: -1.5, hp: 800, maxHp: 800 },
+    { id: 'e4', label: '04', faction: 'enemy', x: 4.4, y: 0.9, hp: 800, maxHp: 800 },
+    { id: 'e5', label: '05', faction: 'enemy', x: 4.4, y: -0.9, hp: 800, maxHp: 800 },
+    { id: 'e6', label: '06', faction: 'enemy', x: 5.6, y: 0, hp: 750, maxHp: 750 },
+    // 友军
+    { id: 'a1', label: 'A1', faction: 'ally', x: -1.4, y: 1.8, hp: 900, maxHp: 900 },
+    { id: 'a2', label: 'A2', faction: 'ally', x: -1.4, y: -1.8, hp: 900, maxHp: 900 },
+    { id: 'a3', label: 'A3', faction: 'ally', x: -2.6, y: 0.4, hp: 900, maxHp: 900 },
+    // 中立
+    { id: 'n1', label: 'N1', faction: 'neutral', x: 1.2, y: -2.6, hp: 600, maxHp: 600 },
+    { id: 'n2', label: 'N2', faction: 'neutral', x: 0.2, y: -3.2, hp: 600, maxHp: 600 },
+    { id: 'n3', label: 'N3', faction: 'neutral', x: 2.2, y: -3.0, hp: 550, maxHp: 550 },
   ]
 }
 
-export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
+/** 在场景里追加一个单位（敌军/友军/中立） */
+export function createSandboxUnit(
+  units: SandboxUnit[],
+  faction: Exclude<Faction, 'self'>,
+  near?: { x: number; y: number },
+): SandboxUnit {
+  const prefix = faction === 'enemy' ? 'e' : faction === 'ally' ? 'a' : 'n'
+  const labelPrefix = faction === 'enemy' ? '' : faction === 'ally' ? 'A' : 'N'
+  let maxN = 0
+  for (const u of units) {
+    if (!u.id.startsWith(prefix)) continue
+    const n = Number(u.id.slice(prefix.length))
+    if (Number.isFinite(n)) maxN = Math.max(maxN, n)
+  }
+  const index = maxN + 1
+  const label =
+    faction === 'enemy'
+      ? String(index).padStart(2, '0')
+      : `${labelPrefix}${index}`
+  const origin = near ?? { x: 0, y: 0 }
+  const angle = ((index * 2.4) % (Math.PI * 2)) - Math.PI
+  const dist =
+    faction === 'enemy' ? 3.2 + (index % 3) * 0.7 : 2.2 + (index % 2) * 0.6
+  const hp = faction === 'enemy' ? 800 : faction === 'ally' ? 900 : 600
+  return {
+    id: `${prefix}${index}`,
+    label,
+    faction,
+    x: origin.x + Math.cos(angle) * dist,
+    y: origin.y + Math.sin(angle) * dist,
+    hp,
+    maxHp: hp,
+  }
+}
+
+export function buildSandboxModel(
+  file: SkillConfigFile,
+  projectileOverrides?: Record<number, ProjectileFile>,
+): SandboxModel {
   const logicClips = (file.Logic.Clips ?? []).map((c, index) => ({
     ...c,
     index,
@@ -193,11 +246,12 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
   const needsAimDirection =
     !isSingleTarget && (allowedTargets === 2 || allowedTargets === 3)
   const baseDuration = skillDuration(file)
+  const resolve = (id: number) => findProjectile(id, projectileOverrides)
   // 方向弹道可能比时间轴更长，预览要能播完飞过目标的命中
   let projectileTail = 0
   for (const clip of logicClips) {
     for (const spawn of clip.Hit?.ProjectileSpawns ?? []) {
-      const logic = findProjectile(spawn.ProjectileId)?.file.Logic
+      const logic = resolve(spawn.ProjectileId)?.file.Logic
       const speed = Math.max(logic?.Speed ?? 14, 1)
       const maxDistance = logic?.MaxDistance ?? 12
       projectileTail = Math.max(
@@ -223,12 +277,13 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
     projectileWidth: (() => {
       for (const clip of logicClips) {
         for (const spawn of clip.Hit?.ProjectileSpawns ?? []) {
-          const w = findProjectile(spawn.ProjectileId)?.file.Logic?.Width
+          const w = resolve(spawn.ProjectileId)?.file.Logic?.Width
           if (w && w > 0) return w
         }
       }
       return 0.8
     })(),
+    projectileOverrides,
   }
 }
 
@@ -522,7 +577,10 @@ export function sampleSandbox(
     if (clip.Hit?.ProjectileSpawns?.length) {
       for (let i = 0; i < clip.Hit.ProjectileSpawns.length; i += 1) {
         const spawn = clip.Hit.ProjectileSpawns[i]
-        const catalog = findProjectile(spawn.ProjectileId)
+        const catalog = findProjectile(
+          spawn.ProjectileId,
+          model.projectileOverrides,
+        )
         const logic = catalog?.file.Logic
         const name = logic?.Name || `子弹 ${spawn.ProjectileId}`
         const speed = Math.max(logic?.Speed ?? 14, 1)

@@ -773,6 +773,38 @@ export default function App() {
 
                     <div className="debug-section">
                       <div className="debug-section-title">
+                        Buff {frame.buffs.length}
+                      </div>
+                      {frame.buffs.length === 0 ? (
+                        <div className="muted">当前无 Buff</div>
+                      ) : (
+                        <ul className="debug-list">
+                          {frame.buffs.map((b) => {
+                            const unit = frame.units.find(
+                              (u) => u.id === b.unitId,
+                            )
+                            const remain = Math.max(0, b.until - frame.time)
+                            return (
+                              <li key={`${b.unitId}-${b.buffId}-${b.until}`}>
+                                <span className="fac">
+                                  {unit?.label ?? b.unitId}
+                                </span>
+                                <span>{b.name}</span>
+                                <span className="mono">
+                                  剩余 {remain.toFixed(2)}s
+                                </span>
+                                <span className="muted">
+                                  → {b.until.toFixed(2)}s
+                                </span>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="debug-section">
+                      <div className="debug-section-title">
                         命中流水 {frame.hitLog.length}
                       </div>
                       {frame.hitLog.length === 0 ? (

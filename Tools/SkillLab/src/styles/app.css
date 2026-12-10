@@ -1876,6 +1876,18 @@ button:disabled {
   opacity: 0.45;
 }
 
+.preview-add-units {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.preview-add-units button {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
 .preview-aim-mode {
   font-size: 11px;
   padding: 2px 8px;
