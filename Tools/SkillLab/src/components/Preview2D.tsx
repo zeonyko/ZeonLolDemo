@@ -265,9 +265,8 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       canvas.classList.remove('panning')
     }
 
-    // Ctrl + 滚轮：以光标为中心缩放视角（类似 Unity Scene）
+    // 直接滚轮：以光标为中心缩放视角（类似 Unity Scene）
     const onWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return
       e.preventDefault()
       const rect = canvas.getBoundingClientRect()
       const sx = e.clientX - rect.left
@@ -349,7 +348,7 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
           </span>
         ))}
         <span className="legend-tip">
-          中键拖动 · Ctrl+滚轮缩放 · 拖拽单位 · Shift+点切换阵营
+          中键拖动 · 滚轮缩放 · 拖拽单位 · Shift+点切换阵营
         </span>
       </div>
       <div className="preview-canvas-wrap">
