@@ -200,7 +200,10 @@ export function Preview2D({
       for (const unit of frame.units) {
         const s = screenOf(unit.x, unit.y)
         const flashing = frame.flashes.some(
-          (f) => f.unitId === unit.id && frame.time - f.at < 0.18,
+          (f) =>
+            f.unitId === unit.id &&
+            f.kind !== 'capped' &&
+            frame.time - f.at < 0.18,
         )
         const selected = selectedId === unit.id
         drawUnit(ctx, s.x, s.y, unit, flashing, selected)
@@ -931,6 +934,7 @@ function drawDamageFloat(
     x: number
     y: number
     stack: number
+    kind?: 'damage' | 'capped'
   },
   time: number,
 ) {
@@ -941,16 +945,20 @@ function drawDamageFloat(
   const s = screenOf(flash.x, flash.y)
   const x = s.x + 6 + flash.stack * 10
   const y = s.y - 10 - rise
+  const capped = flash.kind === 'capped'
+  const label = capped ? '人数上限' : `-${flash.amount}`
 
   ctx.save()
   ctx.globalAlpha = alpha
-  ctx.font = 'bold 15px IBM Plex Sans, sans-serif'
+  ctx.font = capped
+    ? 'bold 11px IBM Plex Sans, sans-serif'
+    : 'bold 15px IBM Plex Sans, sans-serif'
   ctx.textAlign = 'center'
   ctx.lineWidth = 3
   ctx.strokeStyle = 'rgba(11, 14, 19, 0.85)'
-  ctx.strokeText(`-${flash.amount}`, x, y)
-  ctx.fillStyle = '#ff7a90'
-  ctx.fillText(`-${flash.amount}`, x, y)
+  ctx.strokeText(label, x, y)
+  ctx.fillStyle = capped ? '#8b98ab' : '#ff7a90'
+  ctx.fillText(label, x, y)
   ctx.textAlign = 'start'
   ctx.restore()
 }

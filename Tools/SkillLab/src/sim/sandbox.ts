@@ -30,6 +30,8 @@ export interface HitFlash {
   y: number
   /** 同帧多段伤害错开 */
   stack: number
+  /** damage=结算伤害；capped=在判定内但被 MaxTargetCount 挡掉 */
+  kind?: 'damage' | 'capped'
 }
 
 export interface ActiveShape {
@@ -245,9 +247,11 @@ function pushFlash(
   unit: SandboxUnit,
   amount: number,
   at: number,
+  kind: HitFlash['kind'] = 'damage',
 ): void {
-  const stack = flashes.filter((f) => f.unitId === unit.id && Math.abs(f.at - at) < 0.02)
-    .length
+  const stack = flashes.filter(
+    (f) => f.unitId === unit.id && Math.abs(f.at - at) < 0.02,
+  ).length
   flashes.push({
     unitId: unit.id,
     amount,
@@ -255,6 +259,7 @@ function pushFlash(
     x: unit.x,
     y: unit.y,
     stack,
+    kind,
   })
 }
 
@@ -335,17 +340,33 @@ export function sampleSandbox(
           Math.sin(facing) * (hit.Shape.OffsetZ || 0) +
           Math.cos(facing) * (hit.Shape.OffsetX || 0)
 
-        const maxTargets = hit.Anchor?.MaxTargetCount || 99
-        let hitCount = 0
-        for (const unit of units) {
-          if (unit.id === casterId) continue
-          if (!factionMatchesRelation(unit.faction, relation)) continue
-          if (!pointInShape(unit.x, unit.y, ox, oy, facing, hit.Shape)) continue
-          if (hitCount >= maxTargets) break
-          hitCount += 1
+        // 0 / 未填：不限制人数；显式 1 表示单体
+        const rawMax = hit.Anchor?.MaxTargetCount
+        const maxTargets =
+          rawMax == null || rawMax <= 0 ? 99 : rawMax
+
+        const candidates = units
+          .filter((unit) => {
+            if (unit.id === casterId) return false
+            if (!factionMatchesRelation(unit.faction, relation)) return false
+            return pointInShape(unit.x, unit.y, ox, oy, facing, hit.Shape)
+          })
+          .map((unit) => ({
+            unit,
+            dist: Math.hypot(unit.x - ox, unit.y - oy),
+          }))
+          .sort((a, b) => a.dist - b.dist)
+
+        candidates.forEach((entry, index) => {
+          const { unit } = entry
+          if (index >= maxTargets) {
+            // 在判定体内，但被最大目标数挡住——预览里标出来，避免误以为没进框
+            pushFlash(flashes, unit, 0, clip.Time, 'capped')
+            return
+          }
           const amount = estimateDamage(baseDamage, hit)
           unit.hp = Math.max(0, unit.hp - amount)
-          pushFlash(flashes, unit, amount, clip.Time)
+          pushFlash(flashes, unit, amount, clip.Time, 'damage')
           for (const b of hit.Effect?.TargetBuffs ?? []) {
             buffs.push({
               unitId: unit.id,
@@ -354,7 +375,7 @@ export function sampleSandbox(
               until: clip.Time + (b.OverrideDuration || 2),
             })
           }
-        }
+        })
       }
     }
 
