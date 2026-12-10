@@ -184,15 +184,25 @@ export function TimelineEditor({
     const el = scrollerRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      if (e.shiftKey) {
-        el.scrollLeft += e.deltaY
+      // Ctrl/Meta + 滚轮：缩放；Shift + 滚轮：左右；普通滚轮：上下
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        const factor = e.deltaY > 0 ? 0.88 : 1.14
+        setPxPerSec((v) =>
+          Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((v * factor).toFixed(1)))),
+        )
         return
       }
-      const factor = e.deltaY > 0 ? 0.88 : 1.14
-      setPxPerSec((v) =>
-        Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((v * factor).toFixed(1)))),
-      )
+      if (e.shiftKey) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
+        return
+      }
+      // 交给原生上下滚动；若浏览器把触控板横滑映射到 deltaX，顺带处理
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaX
+      }
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -332,7 +342,7 @@ export function TimelineEditor({
           </button>
         </div>
         <span className="timeline-hint-inline">
-          滚轮缩放 · Shift+滚轮横滚 · 拖块改时 · 右缘改时长
+          滚轮上下 · Shift+滚轮左右 · Ctrl+滚轮缩放 · 拖块改时
         </span>
       </div>
 
