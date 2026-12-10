@@ -679,6 +679,39 @@ button:disabled {
   border-bottom: 1px solid var(--line-soft);
 }
 
+.tab-bar.tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.preset-label {
+  color: var(--text-faint);
+  font-size: 11px;
+  margin-right: 4px;
+}
+
+.flag-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.flag-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
 .tab-bar button {
   border: none;
   border-radius: 0;

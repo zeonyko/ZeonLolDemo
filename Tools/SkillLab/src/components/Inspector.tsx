@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { buffName } from '../data/buffs'
 import {
   activeSemanticNode,
@@ -13,8 +13,9 @@ import {
   TRACK_META,
 } from '../types/skill'
 import { SkillChain } from './SkillChain'
+import { TargetEditor } from './TargetEditor'
 
-type Tab = 'overview' | 'header' | 'clip'
+type Tab = 'overview' | 'target' | 'header' | 'clip'
 
 interface Props {
   file: SkillConfigFile
@@ -44,6 +45,10 @@ export function Inspector({
   const active = useMemo(() => activeSemanticNode(nodes, time), [nodes, time])
   const selectedNode =
     nodes.find((n) => n.id === selectedNodeId) ?? null
+
+  useEffect(() => {
+    if (selectedNodeId === 'target') setTab('target')
+  }, [selectedNodeId])
 
   const clip =
     selected == null
@@ -82,13 +87,20 @@ export function Inspector({
         </div>
       </div>
 
-      <div className="tab-bar">
+      <div className="tab-bar tabs-4">
         <button
           type="button"
           className={tab === 'overview' ? 'active' : ''}
           onClick={() => setTab('overview')}
         >
-          链路详情
+          链路
+        </button>
+        <button
+          type="button"
+          className={tab === 'target' ? 'active' : ''}
+          onClick={() => setTab('target')}
+        >
+          目标
         </button>
         <button
           type="button"
@@ -120,11 +132,13 @@ export function Inspector({
               selectedId={selectedNodeId}
               onSelect={(node) => {
                 onSelectNode(node)
-                setTab(node.refs.length ? 'clip' : 'header')
+                if (node.kind === 'target') setTab('target')
+                else if (node.refs.length) setTab('clip')
+                else setTab('header')
               }}
               layout="vertical"
             />
-            {selectedNode && (
+            {selectedNode && selectedNode.kind !== 'target' && (
               <>
                 <h3 style={{ marginTop: 16 }}>{selectedNode.title} · 明细</h3>
                 <ul className="detail-list">
@@ -147,6 +161,14 @@ export function Inspector({
               </>
             )}
           </section>
+        )}
+
+        {tab === 'target' && (
+          <TargetEditor
+            file={file}
+            onPatchLogic={onPatchLogic}
+            onPatchClip={onPatchClip}
+          />
         )}
 
         {tab === 'header' && (
