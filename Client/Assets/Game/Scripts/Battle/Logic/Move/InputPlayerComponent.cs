@@ -282,7 +282,7 @@ namespace Client.Battle
 
             int aaId = ResolveAutoAttackSkillId();
             var aaDef = aaId > 0 ? SkillCatalog.Get(aaId) : null;
-            if (aaDef != null && aaDef.IsAutoAttack && aaDef.NeedsLockTarget)
+            if (aaDef != null && aaDef.IsAutoAttack && aaDef.TargetMode == TargetType.SingleTarget)
                 BeginApproach(aaId, enemyId, default, hasPoint: false, sustain: true);
         }
 
@@ -302,12 +302,12 @@ namespace Client.Battle
 
                 if (!SkillTargeting.TryResolve(localId, intent.SkillId, intent.Aim, out var target))
                 {
-                    if (def.NeedsLockTarget)
+                    if (def.TargetMode == TargetType.SingleTarget)
                         Debug.LogWarning($"[Skill] {def.Name} 附近没有可攻击目标");
                     continue;
                 }
 
-                if (def.IsAutoAttack && def.NeedsLockTarget && target.EntityId != 0)
+                if (def.IsAutoAttack && def.TargetMode == TargetType.SingleTarget && target.EntityId != 0)
                 {
                     BeginApproach(intent.SkillId, target.EntityId, default, false, sustain: true);
                     if (target.InRange)

@@ -4,7 +4,7 @@
         "SkillId": 31000101,
         "Name": "野怪普攻",
         "Type": 0,
-        "AllowedTargets": 3,
+        "AllowedTargets": 1,
         "CastRange": 1.8,
         "Cooldown": 1.2,
         "CostMana": 0,

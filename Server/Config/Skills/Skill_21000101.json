@@ -4,7 +4,7 @@
     "SkillId": 21000101,
     "Name": "近战小兵普攻",
     "Type": 0,
-    "AllowedTargets": 3,
+    "AllowedTargets": 1,
     "CastRange": 1.05,
     "Cooldown": 1,
     "CostMana": 0,

@@ -4,7 +4,7 @@
         "SkillId": 10100103,
         "Name": "远程普攻",
         "Type": 0,
-        "AllowedTargets": 3,
+        "AllowedTargets": 1,
         "CastRange": 4.5,
         "Cooldown": 0.7,
         "CostMana": 0,

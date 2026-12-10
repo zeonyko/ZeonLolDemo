@@ -511,7 +511,7 @@ namespace Client.Battle
                 return $"{data.Name} 当前不可攻击";
             if (TransformComp != null && !TransformComp.IsGrounded)
                 return $"{data.Name} 不在地面";
-            if (data.NeedsLockTarget)
+            if (data.TargetMode == TargetType.SingleTarget)
                 return $"{data.Name} 附近没有可攻击目标";
             return $"{data.Name} 无法施放";
         }

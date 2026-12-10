@@ -15,7 +15,7 @@ MonoBehaviour:
   SkillId: 31000101
   SkillName: "\u91CE\u602A\u666E\u653B"
   Type: 0
-  AllowedTargets: 3
+  AllowedTargets: 1
   CastRange: 1.8
   Cooldown: 1.2
   CostMana: 0
