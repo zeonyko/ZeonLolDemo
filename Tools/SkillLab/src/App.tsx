@@ -56,6 +56,7 @@ export default function App() {
   )
   const [sandboxFacing, setSandboxFacing] = useState(0)
   const [sandboxAutoAim, setSandboxAutoAim] = useState(true)
+  const [lockedTargetId, setLockedTargetId] = useState<string | null>('e1')
   const historyRef = useRef(new SkillHistory())
   const rafRef = useRef<number | null>(null)
   const lastTsRef = useRef<number | null>(null)
@@ -85,10 +86,17 @@ export default function App() {
     setTime(0)
     setPlaying(false)
     // 站位布局按技能记忆，播放不会清空
-    const layout = loadSandboxLayout(source.id)
-    setSandboxUnits(layout.units)
-    setSandboxFacing(layout.facing)
-    setSandboxAutoAim(layout.autoAim)
+    const saved = loadSandboxLayout(source.id)
+    const modelHints = buildSandboxModel(source.file)
+    setSandboxUnits(saved.units)
+    setSandboxFacing(saved.facing)
+    setLockedTargetId(saved.lockedTargetId ?? 'e1')
+    // 方向技默认关自动朝向，方便右键改方向；锁敌技默认开
+    setSandboxAutoAim(
+      saved.hasAutoAim
+        ? saved.autoAim
+        : !modelHints.needsAimDirection,
+    )
     bumpHistory((n) => n + 1)
   }, [source])
 
@@ -98,8 +106,10 @@ export default function App() {
       units: sandboxUnits,
       facing: sandboxFacing,
       autoAim: sandboxAutoAim,
+      hasAutoAim: true,
+      lockedTargetId,
     })
-  }, [source, sandboxUnits, sandboxFacing, sandboxAutoAim])
+  }, [source, sandboxUnits, sandboxFacing, sandboxAutoAim, lockedTargetId])
 
   const playbackModel = useMemo(
     () => (draft ? buildPlayback(draft) : null),
@@ -111,14 +121,26 @@ export default function App() {
   )
   const frame = useMemo(() => {
     if (!sandboxModel || !draft) return null
+    // 方向技：弹道跟朝向；关自动朝向时用手动 facing
+    // 锁敌技：朝向跟锁定目标（仍可手动覆盖）
+    const facingOverride = sandboxAutoAim ? null : sandboxFacing
     return sampleSandbox(
       sandboxModel,
       time,
       draft.Logic.Damage ?? 0,
       sandboxUnits,
-      sandboxAutoAim ? null : sandboxFacing,
+      facingOverride,
+      lockedTargetId,
     )
-  }, [sandboxModel, draft, time, sandboxUnits, sandboxAutoAim, sandboxFacing])
+  }, [
+    sandboxModel,
+    draft,
+    time,
+    sandboxUnits,
+    sandboxAutoAim,
+    sandboxFacing,
+    lockedTargetId,
+  ])
 
   const reachedEvents = useMemo(
     () => (playbackModel ? eventsUpTo(playbackModel, time) : []),
@@ -304,10 +326,14 @@ export default function App() {
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
-    const layout = loadSandboxLayout(source.id)
-    setSandboxUnits(layout.units)
-    setSandboxFacing(layout.facing)
-    setSandboxAutoAim(layout.autoAim)
+    const saved = loadSandboxLayout(source.id)
+    const modelHints = buildSandboxModel(source.file)
+    setSandboxUnits(saved.units)
+    setSandboxFacing(saved.facing)
+    setLockedTargetId(saved.lockedTargetId ?? 'e1')
+    setSandboxAutoAim(
+      saved.hasAutoAim ? saved.autoAim : !modelHints.needsAimDirection,
+    )
     bumpHistory((n) => n + 1)
   }
 
@@ -632,8 +658,10 @@ export default function App() {
                     facing={sandboxAutoAim ? frame.facing : sandboxFacing}
                     autoAim={sandboxAutoAim}
                     playing={playing}
+                    lockedTargetId={lockedTargetId}
                     onFacingChange={setSandboxFacing}
                     onAutoAimChange={setSandboxAutoAim}
+                    onLockTarget={setLockedTargetId}
                   />
                 )}
                 {debugTab === 'events' && (

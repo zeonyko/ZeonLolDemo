@@ -18,8 +18,10 @@ interface Props {
   facing: number
   autoAim: boolean
   playing?: boolean
+  lockedTargetId: string | null
   onFacingChange: (facing: number) => void
   onAutoAimChange: (auto: boolean) => void
+  onLockTarget: (id: string | null) => void
 }
 
 const BASE_SCALE = 34
@@ -36,8 +38,10 @@ export function Preview2D({
   facing,
   autoAim,
   playing = false,
+  lockedTargetId,
   onFacingChange,
   onAutoAimChange,
+  onLockTarget,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -206,7 +210,11 @@ export function Preview2D({
             frame.time - f.at < 0.18,
         )
         const selected = selectedId === unit.id
+        const locked = lockedTargetId === unit.id
         drawUnit(ctx, s.x, s.y, unit, flashing, selected)
+        if (locked && model.needsLockTarget) {
+          drawLockRing(ctx, s.x, s.y)
+        }
         if (unit.id === frame.casterId) {
           drawFacingArrow(ctx, s.x, s.y, frame.facing, scale)
         }
@@ -237,13 +245,18 @@ export function Preview2D({
       const deg = ((frame.facing * 180) / Math.PI).toFixed(0)
       const targetLabel =
         TARGET_TYPE_LABELS[model.allowedTargets] ?? `T${model.allowedTargets}`
+      const aimLabel = model.needsLockTarget
+        ? `锁敌${lockedTargetId ? ` · ${lockedTargetId}` : ' · 未选'}`
+        : model.needsAimDirection
+          ? '方向瞄准'
+          : targetLabel
       ctx.fillStyle = 'rgba(11, 14, 19, 0.78)'
-      ctx.fillRect(10, 10, 248, 88)
+      ctx.fillRect(10, 10, 260, 88)
       ctx.strokeStyle = '#2a3444'
-      ctx.strokeRect(10, 10, 248, 88)
+      ctx.strokeRect(10, 10, 260, 88)
       ctx.font = '11px IBM Plex Mono, monospace'
       ctx.fillStyle = '#8b98ab'
-      ctx.fillText(`${model.name} · ${targetLabel}`, 18, 28)
+      ctx.fillText(`${model.name} · ${aimLabel}`, 18, 28)
       ctx.fillStyle = '#3dd6c6'
       ctx.fillText(`t = ${frame.time.toFixed(2)}s`, 18, 46)
       ctx.fillStyle = '#e8eef7'
@@ -322,7 +335,7 @@ export function Preview2D({
       const sx = e.clientX - rect.left
       const sy = e.clientY - rect.top
 
-      // 右键：指定施法者朝向
+      // 右键：方向技改朝向（弹道跟着飞）；锁敌技也可预览转身
       if (e.button === 2) {
         e.preventDefault()
         aimDragRef.current = true
@@ -337,6 +350,10 @@ export function Preview2D({
       const unit = hitTest(sx, sy)
       if (unit) {
         setSelectedId(unit.id)
+        // 普攻/单体：点敌军即锁定目标
+        if (model.needsLockTarget && unit.faction !== 'self') {
+          onLockTarget(unit.id)
+        }
         if (e.shiftKey && unit.faction !== 'self') {
           const order: SandboxUnit['faction'][] = ['enemy', 'ally', 'neutral']
           const idx = order.indexOf(unit.faction)
@@ -489,6 +506,8 @@ export function Preview2D({
     onUnitsChange,
     onFacingChange,
     onAutoAimChange,
+    onLockTarget,
+    lockedTargetId,
     selectedId,
     autoAim,
     overlays,
@@ -666,13 +685,29 @@ export function Preview2D({
             命中飘字
           </label>
         </div>
+        <span
+          className={`preview-aim-mode ${model.needsLockTarget ? 'lock' : model.needsAimDirection ? 'dir' : ''}`}
+          title={
+            model.needsLockTarget
+              ? '普攻/单体：点敌军锁定，子弹追目标'
+              : model.needsAimDirection
+                ? '方向技：右键改朝向，子弹沿朝向飞'
+                : '自身技'
+          }
+        >
+          {model.needsLockTarget
+            ? '瞄准 · 锁敌'
+            : model.needsAimDirection
+              ? '瞄准 · 方向'
+              : '瞄准 · 自身'}
+        </span>
         <label className="preview-check">
           <input
             type="checkbox"
             checked={autoAim}
             onChange={(e) => onAutoAimChange(e.target.checked)}
           />
-          自动朝向
+          {model.needsAimDirection ? '朝向跟敌军' : '自动朝向锁敌'}
         </label>
         <button
           type="button"
@@ -697,7 +732,11 @@ export function Preview2D({
           重置站位
         </button>
         <span className="legend-tip">
-          青绿=施法 · 橙块=判定 · 金圈=区域 · 飘字=命中
+          {model.needsLockTarget
+            ? '点敌军锁定 · 子弹追目标（与朝向无关）'
+            : model.needsAimDirection
+              ? '右键改朝向 · 子弹沿朝向飞'
+              : '点地移动 · 右键瞄准'}
           {playing ? ' · 播放中布局锁定' : ''}
         </span>
       </div>
@@ -813,6 +852,26 @@ function drawCastRange(
   ctx.font = 'bold 11px IBM Plex Sans, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText(`攻击距离 ${range.toFixed(1)}`, tipX, tipY - 8)
+  ctx.textAlign = 'start'
+}
+
+function drawLockRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+) {
+  ctx.beginPath()
+  ctx.strokeStyle = '#ffd36a'
+  ctx.lineWidth = 2
+  ctx.setLineDash([4, 3])
+  ctx.arc(x, y, 16, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.lineWidth = 1
+  ctx.font = '9px IBM Plex Sans, sans-serif'
+  ctx.fillStyle = '#ffd36a'
+  ctx.textAlign = 'center'
+  ctx.fillText('LOCK', x, y - 20)
   ctx.textAlign = 'start'
 }
 

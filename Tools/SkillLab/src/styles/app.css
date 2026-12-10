@@ -1876,6 +1876,25 @@ button:disabled {
   opacity: 0.45;
 }
 
+.preview-aim-mode {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.preview-aim-mode.lock {
+  border-color: color-mix(in srgb, #ffd36a 55%, var(--line));
+  color: #ffd36a;
+}
+
+.preview-aim-mode.dir {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  color: var(--accent);
+}
+
 .faction-legend.compact {
   padding: 0;
   border: none;

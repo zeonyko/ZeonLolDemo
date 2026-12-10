@@ -9,6 +9,9 @@ export interface SandboxLayoutState {
   units: SandboxUnit[]
   facing: number
   autoAim: boolean
+  /** 是否用户明确存过 autoAim；没有则按技能瞄准模式给默认 */
+  hasAutoAim?: boolean
+  lockedTargetId?: string | null
 }
 
 export function loadSandboxLayout(skillId?: number): SandboxLayoutState {
@@ -16,6 +19,8 @@ export function loadSandboxLayout(skillId?: number): SandboxLayoutState {
     units: defaultSandboxUnits(),
     facing: 0,
     autoAim: true,
+    hasAutoAim: false,
+    lockedTargetId: 'e1',
   }
   try {
     const raw = localStorage.getItem(KEY)
@@ -23,7 +28,6 @@ export function loadSandboxLayout(skillId?: number): SandboxLayoutState {
     const all = JSON.parse(raw) as Record<string, SandboxLayoutState>
     const saved = skillId != null ? all[String(skillId)] : undefined
     if (!saved?.units?.length) return fallback
-    // 合并默认单位，避免缺员
     const defaults = defaultSandboxUnits()
     const units = defaults.map((d) => {
       const found = saved.units.find((u) => u.id === d.id)
@@ -32,13 +36,15 @@ export function loadSandboxLayout(skillId?: number): SandboxLayoutState {
         ...d,
         ...found,
         maxHp: d.maxHp,
-        hp: d.maxHp, // 站位布局不保存残血，避免脏状态
+        hp: d.maxHp,
       }
     })
     return {
       units,
       facing: Number.isFinite(saved.facing) ? saved.facing : 0,
       autoAim: saved.autoAim !== false,
+      hasAutoAim: saved.hasAutoAim === true || typeof saved.autoAim === 'boolean',
+      lockedTargetId: saved.lockedTargetId ?? 'e1',
     }
   } catch {
     return fallback
@@ -59,6 +65,8 @@ export function saveSandboxLayout(
       })),
       facing: state.facing,
       autoAim: state.autoAim,
+      hasAutoAim: true,
+      lockedTargetId: state.lockedTargetId ?? null,
     }
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {

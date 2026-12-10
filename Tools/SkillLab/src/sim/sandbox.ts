@@ -76,6 +76,8 @@ export interface SandboxFrame {
   casterId: string
   facing: number
   castRange: number
+  lockedTargetId: string | null
+  aimMode: 'lock' | 'direction' | 'point' | 'self'
   activeShapes: ActiveShape[]
   areas: ActiveArea[]
   buffs: AppliedBuff[]
@@ -89,6 +91,11 @@ export interface SandboxModel {
   castRange: number
   /** 0 自身 / 1 单体 / 2 落点 / 3 方向 */
   allowedTargets: number
+  isAutoAttack: boolean
+  /** 普攻或单体：必须锁目标，弹道追目标 */
+  needsLockTarget: boolean
+  /** 方向/落点技（非普攻）：弹道/判定跟施法朝向 */
+  needsAimDirection: boolean
   name: string
   skillId: number
   logicClips: Array<SkillClip & { index: number }>
@@ -166,10 +173,19 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
     ...c,
     index,
   }))
+  const allowedTargets = file.Logic.AllowedTargets ?? 1
+  const isAutoAttack = !!file.Logic.IsAutoAttack
+  // 对齐 Shared SkillConfig / SkillRules
+  const needsLockTarget = isAutoAttack || allowedTargets === 1
+  const needsAimDirection =
+    !isAutoAttack && (allowedTargets === 2 || allowedTargets === 3)
   return {
     duration: skillDuration(file),
     castRange: file.Logic.CastRange ?? 0,
-    allowedTargets: file.Logic.AllowedTargets ?? 1,
+    allowedTargets,
+    isAutoAttack,
+    needsLockTarget,
+    needsAimDirection,
     name: file.Logic.Name,
     skillId: file.Logic.SkillId,
     logicClips,
@@ -277,6 +293,8 @@ export function sampleSandbox(
   unitsOverride?: SandboxUnit[],
   /** 手动朝向（弧度）；有值时不再自动朝向敌军 */
   facingOverride?: number | null,
+  /** 锁定目标（普攻/单体）；方向技可忽略 */
+  lockedTargetId?: string | null,
 ): SandboxFrame {
   const t = Math.max(0, Math.min(time, model.duration))
   const placement = structuredClone(unitsOverride ?? model.baseUnits)
@@ -293,11 +311,21 @@ export function sampleSandbox(
   let lastKey = ''
   let facing = 0
 
-  const primaryEnemy = units.find((u) => u.faction === 'enemy')
+  const locked =
+    (lockedTargetId
+      ? units.find((u) => u.id === lockedTargetId)
+      : undefined) ?? undefined
+  const primaryEnemy =
+    locked?.faction === 'enemy'
+      ? locked
+      : units.find((u) => u.faction === 'enemy')
+
   const useManualFacing =
     facingOverride != null && Number.isFinite(facingOverride)
   if (useManualFacing) {
     facing = facingOverride as number
+  } else if (model.needsLockTarget && locked) {
+    facing = Math.atan2(locked.y - caster.y, locked.x - caster.x)
   } else if (primaryEnemy) {
     facing = Math.atan2(primaryEnemy.y - caster.y, primaryEnemy.x - caster.x)
   }
@@ -311,11 +339,18 @@ export function sampleSandbox(
     }
 
     const liveCaster = units.find((u) => u.id === casterId)!
-    if (!useManualFacing && primaryEnemy) {
-      facing = Math.atan2(
-        primaryEnemy.y - liveCaster.y,
-        primaryEnemy.x - liveCaster.x,
-      )
+    if (!useManualFacing) {
+      if (model.needsLockTarget && locked) {
+        facing = Math.atan2(
+          locked.y - liveCaster.y,
+          locked.x - liveCaster.x,
+        )
+      } else if (primaryEnemy) {
+        facing = Math.atan2(
+          primaryEnemy.y - liveCaster.y,
+          primaryEnemy.x - liveCaster.x,
+        )
+      }
     }
 
     if (clip.Hit?.CasterBuffs?.length) {
@@ -422,9 +457,6 @@ export function sampleSandbox(
     }
 
     if (clip.Hit?.ProjectileSpawns?.length) {
-      const target =
-        units.find((u) => u.faction === 'enemy') ??
-        units.find((u) => u.id !== casterId)
       for (let i = 0; i < clip.Hit.ProjectileSpawns.length; i += 1) {
         const spawn = clip.Hit.ProjectileSpawns[i]
         const catalog = findProjectile(spawn.ProjectileId)
@@ -433,25 +465,61 @@ export function sampleSandbox(
         const speed = Math.max(logic?.Speed ?? 14, 1)
         const width = Math.max(logic?.Width ?? 0.2, 0.12)
         const maxDistance = logic?.MaxDistance ?? 12
+        const maxTargets = Math.max(logic?.MaxTargets ?? 1, 1)
+        const relation = spawn.Anchor?.Relation ?? 2
+        const id = `p-${clip.index}-${i}-${spawn.ProjectileId}`
 
-        const aimX = target?.x ?? liveCaster.x + Math.cos(facing) * 4
-        const aimY = target?.y ?? liveCaster.y + Math.sin(facing) * 4
-        const dx = aimX - liveCaster.x
-        const dy = aimY - liveCaster.y
-        const dist = Math.hypot(dx, dy) || 0.01
-        const travel = Math.min(dist, maxDistance)
-        const dirX = dx / dist
-        const dirY = dy / dist
+        const amount =
+          logic?.HitEffect?.Damage != null
+            ? Math.max(
+                1,
+                Math.round(
+                  (logic.HitEffect.Damage.BaseDamage || baseDamage) *
+                    (logic.HitEffect.Damage.Coefficient || 1),
+                ),
+              )
+            : Math.max(1, Math.round(baseDamage))
+
+        let dirX = Math.cos(facing)
+        let dirY = Math.sin(facing)
+        let travel = maxDistance
+        let lockTarget: SandboxUnit | undefined
+
+        if (model.needsLockTarget) {
+          // 普攻 / 单体：追锁定目标（无锁则不空放）
+          lockTarget =
+            locked && factionMatchesRelation(locked.faction, relation)
+              ? locked
+              : primaryEnemy &&
+                  factionMatchesRelation(primaryEnemy.faction, relation)
+                ? primaryEnemy
+                : undefined
+          if (!lockTarget) continue
+          const dx = lockTarget.x - liveCaster.x
+          const dy = lockTarget.y - liveCaster.y
+          const dist = Math.hypot(dx, dy) || 0.01
+          dirX = dx / dist
+          dirY = dy / dist
+          travel = Math.min(dist, maxDistance)
+        } else {
+          // 方向 / 落点技：沿施法朝向飞满射程
+          dirX = Math.cos(facing)
+          dirY = Math.sin(facing)
+          travel = maxDistance
+        }
+
         const x1 = liveCaster.x + dirX * travel
         const y1 = liveCaster.y + dirY * travel
         const travelTime = travel / speed
         const impactAt = clip.Time + travelTime
-        const progress = Math.min(1, Math.max(0, (t - clip.Time) / Math.max(travelTime, 0.01)))
+        const progress = Math.min(
+          1,
+          Math.max(0, (t - clip.Time) / Math.max(travelTime, 0.01)),
+        )
         const x = liveCaster.x + (x1 - liveCaster.x) * progress
         const y = liveCaster.y + (y1 - liveCaster.y) * progress
-        const id = `p-${clip.index}-${i}-${spawn.ProjectileId}`
-
         const impacted = t >= impactAt
+
         projectiles.push({
           id,
           projectileId: spawn.ProjectileId,
@@ -469,24 +537,51 @@ export function sampleSandbox(
           impacted,
         })
 
-        if (impacted && target && !damagedByProjectile.has(id)) {
-          damagedByProjectile.add(id)
-          const amount =
-            logic?.HitEffect?.Damage != null
-              ? Math.max(
-                  1,
-                  Math.round(
-                    (logic.HitEffect.Damage.BaseDamage || baseDamage) *
-                      (logic.HitEffect.Damage.Coefficient || 1),
-                  ),
-                )
-              : Math.max(1, Math.round(baseDamage))
-          target.hp = Math.max(0, target.hp - amount)
-          pushFlash(flashes, target, amount, impactAt)
+        if (!impacted || damagedByProjectile.has(id)) continue
+        damagedByProjectile.add(id)
+
+        if (model.needsLockTarget && lockTarget) {
+          lockTarget.hp = Math.max(0, lockTarget.hp - amount)
+          pushFlash(flashes, lockTarget, amount, impactAt)
+          continue
+        }
+
+        // 方向技：扫射路径上的单位（按距离，吃 MaxTargets）
+        const halfW = width * 0.5
+        const alongHits = units
+          .filter((u) => {
+            if (u.id === casterId) return false
+            if (!factionMatchesRelation(u.faction, relation)) return false
+            const toX = u.x - liveCaster.x
+            const toY = u.y - liveCaster.y
+            const along = toX * dirX + toY * dirY
+            if (along < 0 || along > travel) return false
+            const lat = Math.abs(toX * -dirY + toY * dirX)
+            return lat <= halfW + 0.35
+          })
+          .map((u) => ({
+            unit: u,
+            along:
+              (u.x - liveCaster.x) * dirX + (u.y - liveCaster.y) * dirY,
+          }))
+          .sort((a, b) => a.along - b.along)
+          .slice(0, maxTargets)
+
+        for (const hit of alongHits) {
+          hit.unit.hp = Math.max(0, hit.unit.hp - amount)
+          pushFlash(flashes, hit.unit, amount, impactAt)
         }
       }
     }
   }
+
+  const aimMode: SandboxFrame['aimMode'] = model.needsLockTarget
+    ? 'lock'
+    : model.allowedTargets === 0
+      ? 'self'
+      : model.allowedTargets === 2
+        ? 'point'
+        : 'direction'
 
   return {
     time: t,
@@ -496,6 +591,8 @@ export function sampleSandbox(
     casterId,
     facing,
     castRange: model.castRange,
+    lockedTargetId: locked?.id ?? null,
+    aimMode,
     activeShapes: activeShapes.filter((s) => t <= s.expiresAt && t >= s.bornAt - 1e-4),
     areas: areas.filter((a) => t <= a.expiresAt && t >= a.bornAt - 1e-4),
     buffs: buffs.filter((b) => t <= b.until),
