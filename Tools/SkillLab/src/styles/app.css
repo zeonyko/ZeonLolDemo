@@ -470,35 +470,260 @@ button:disabled {
   text-transform: uppercase;
 }
 
+/* 兼容旧类名（若仍有引用） */
 .skill-item {
   width: 100%;
   text-align: left;
   border: none;
   border-radius: 0;
   background: transparent;
-  padding: 8px 12px;
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.library-search-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-search-actions button {
+  flex: 1;
+}
+
+/* —— 技能库目录树 —— */
+.tree-root {
+  padding: 4px 0 10px;
+  font-size: 12px;
+}
+
+.tree-folder {
+  margin: 0;
+}
+
+.tree-folder-row {
   display: grid;
-  gap: 2px;
-  border-left: 2px solid transparent;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0;
+  min-height: 26px;
+  padding-right: 4px;
 }
 
-.skill-item:hover {
-  background: var(--bg-hover);
-}
-
-.skill-item.active {
-  background: var(--bg-active);
-  border-left-color: var(--accent);
-}
-
-.skill-item .name {
+.tree-folder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  padding: 3px 4px 3px 6px;
+  color: var(--text);
+  font-size: 12px;
   font-weight: 600;
 }
 
-.skill-item .meta {
+.tree-folder-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.tree-folder-toggle.muted {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.tree-caret {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  position: relative;
+}
+
+.tree-caret::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 1px;
+  border-left: 5px solid var(--text-faint);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transform-origin: 30% 50%;
+}
+
+.tree-caret[data-open='true']::before {
+  transform: rotate(90deg);
+  border-left-color: var(--text-dim);
+}
+
+.tree-folder-glyph {
+  width: 14px;
+  height: 11px;
+  flex: 0 0 auto;
+  border-radius: 2px 2px 1px 1px;
+  background: color-mix(in srgb, #c9a227 55%, #3a3020);
+  border: 1px solid color-mix(in srgb, #c9a227 70%, #2a2418);
+  position: relative;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.tree-folder-glyph::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: -3px;
+  width: 6px;
+  height: 3px;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, #c9a227 70%, #2a2418);
+}
+
+.tree-folder-glyph.open {
+  background: color-mix(in srgb, #e0b84a 45%, #3a3020);
+}
+
+.tree-folder-glyph.muted {
+  background: color-mix(in srgb, var(--text-faint) 35%, #1a2030);
+  border-color: var(--line);
+}
+
+.tree-folder-glyph.muted::before {
+  background: var(--line);
+}
+
+.tree-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-count {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  border: 1px solid var(--line-soft);
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.tree-children {
+  position: relative;
+  margin: 0 0 2px 12px;
+  padding-left: 10px;
+  border-left: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  min-height: 4px;
+}
+
+.tree-empty {
+  padding: 4px 8px 6px 18px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.tree-file {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 12px 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 8px 2px 2px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.tree-file:hover {
+  background: var(--bg-hover);
+}
+
+.tree-file.active {
+  background: var(--bg-active);
+  color: var(--accent);
+}
+
+.tree-branch {
+  position: relative;
+  width: 12px;
+  height: 100%;
+  min-height: 24px;
+}
+
+.tree-branch::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+}
+
+.tree-file-glyph {
+  width: 10px;
+  height: 12px;
+  border-radius: 1px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--bg-elev, #1a2230) 80%, #6ea8fe 12%);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  position: relative;
+}
+
+.tree-file-glyph::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 3px;
+  height: 1px;
+  background: color-mix(in srgb, var(--text-faint) 55%, transparent);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--text-faint) 40%, transparent);
+}
+
+.tree-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.tree-file.active .tree-file-name {
+  font-weight: 600;
+}
+
+.tree-file-id {
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tree-file.active .tree-file-id {
+  color: color-mix(in srgb, var(--accent) 70%, var(--text-faint));
 }
 
 .timeline-toolbar {
@@ -1231,49 +1456,14 @@ button:disabled {
   margin: 0;
 }
 
-.folder-block {
-  margin-bottom: 6px;
-}
-
-.folder-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 4px;
-}
-
-.folder-toggle {
-  text-align: left;
-  border: none;
-  background: transparent;
-  padding: 6px 8px;
-  color: var(--text-dim);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-}
-
-.folder-toggle input {
-  width: 100%;
-  padding: 2px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg);
-}
-
 .icon-btn {
   padding: 2px 6px;
   font-size: 11px;
+  opacity: 0.55;
 }
 
-.folder-drop {
-  min-height: 8px;
-}
-
-.folder-empty {
-  padding: 8px 12px;
-  color: var(--text-faint);
-  font-size: 11px;
+.tree-folder-row:hover .icon-btn {
+  opacity: 1;
 }
 
 .faction-legend {
