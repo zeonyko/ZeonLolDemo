@@ -27,6 +27,7 @@ import {
 } from './lib/editorLayout'
 import { SkillHistory } from './lib/history'
 import { ProjectileHistory } from './lib/projectileHistory'
+import { useIsMobile } from './lib/useIsMobile'
 import {
   loadSandboxLayout,
   saveSandboxLayout,
@@ -51,6 +52,7 @@ const catalog = loadSkillCatalog()
 
 type Workspace = 'skill' | 'projectile'
 type FireMode = 'direction' | 'lock'
+type MobilePanel = 'library' | 'edit' | 'preview' | 'props'
 
 function downloadJson(fileName: string, data: unknown) {
   const text = `${JSON.stringify(data, null, 4)}\n`
@@ -64,6 +66,8 @@ function downloadJson(fileName: string, data: unknown) {
 }
 
 export default function App() {
+  const isMobile = useIsMobile()
+  const [mobilePanel, setMobilePanel] = useState<MobilePanel>('preview')
   const [workspace, setWorkspace] = useState<Workspace>('skill')
   const [selectedProjectileId, setSelectedProjectileId] = useState<
     number | null
@@ -511,10 +515,14 @@ export default function App() {
     }
     selectProjectile(id)
     setWorkspace('projectile')
+    setMobilePanel('edit')
   }
 
   function openSkillWorkspace(skillId?: number) {
-    if (skillId != null) setSelectedId(skillId)
+    if (skillId != null) {
+      setSelectedId(skillId)
+      setMobilePanel('edit')
+    }
     setWorkspace('skill')
     bumpHistory((n) => n + 1)
   }
@@ -667,11 +675,31 @@ export default function App() {
 
   // 含弹道尾段，可能长于纯时间轴
   const duration = sandboxModel?.duration ?? skillDuration(draft)
-  const libraryW = layout.libraryCollapsed ? 36 : layout.libraryWidth
-  const inspectorW = layout.inspectorCollapsed ? 36 : layout.inspectorWidth
-  const debugStyle = layout.debugCollapsed
+  // 手机上一次只显示一个面板，折叠/最大化由底部导航决定，不改桌面端存档的布局
+  const activeMobilePanel: MobilePanel =
+    workspace === 'projectile' && mobilePanel === 'props' ? 'edit' : mobilePanel
+  const view: EditorLayoutState = isMobile
+    ? {
+        ...layout,
+        libraryCollapsed: false,
+        inspectorCollapsed: false,
+        debugCollapsed: false,
+        debugMaximized: activeMobilePanel === 'preview',
+      }
+    : layout
+  const mobileTabs: Array<{ id: MobilePanel; label: string }> = [
+    { id: 'library', label: workspace === 'skill' ? '技能库' : '子弹库' },
+    { id: 'edit', label: workspace === 'skill' ? '时间轴' : '子弹编辑' },
+    { id: 'preview', label: '预览' },
+    ...(workspace === 'skill'
+      ? [{ id: 'props' as const, label: '属性' }]
+      : []),
+  ]
+  const libraryW = view.libraryCollapsed ? 36 : layout.libraryWidth
+  const inspectorW = view.inspectorCollapsed ? 36 : layout.inspectorWidth
+  const debugStyle = view.debugCollapsed
     ? { height: 32, flex: '0 0 auto' as const }
-    : layout.debugMaximized
+    : view.debugMaximized
       ? { flex: '1 1 auto' as const, minHeight: 0, height: 'auto' as const }
       : { height: layout.debugHeight, flex: '0 0 auto' as const }
 
@@ -688,7 +716,9 @@ export default function App() {
     : 0
 
   return (
-    <div className="ide timeline-driven">
+    <div
+      className={`ide timeline-driven${isMobile ? ` ide-mobile mp-${activeMobilePanel}` : ''}`}
+    >
       <header className="ide-toolbar">
         <div className="brand">
           <strong>技能实验室</strong>
@@ -848,10 +878,10 @@ export default function App() {
 
       <div className="ide-body">
         <aside
-          className={`ide-library${layout.libraryCollapsed ? ' collapsed' : ''}`}
+          className={`ide-library${view.libraryCollapsed ? ' collapsed' : ''}`}
           style={{ width: libraryW }}
         >
-          {layout.libraryCollapsed ? (
+          {view.libraryCollapsed ? (
             <button
               type="button"
               className="dock-expand"
@@ -875,14 +905,20 @@ export default function App() {
                   selectedId={selectedId}
                   library={library}
                   onLibraryChange={setLibrary}
-                  onSelect={setSelectedId}
+                  onSelect={(id) => {
+                    setSelectedId(id)
+                    if (isMobile) setMobilePanel('edit')
+                  }}
                 />
               ) : (
                 <ProjectileLibrary
                   items={projectileItems}
                   selectedId={selectedProjectileId}
                   dirtyIds={projectileDirtyIds}
-                  onSelect={selectProjectile}
+                  onSelect={(id) => {
+                    selectProjectile(id)
+                    if (isMobile) setMobilePanel('edit')
+                  }}
                   onCreate={createProjectile}
                   onDuplicate={duplicateProjectileById}
                 />
@@ -895,7 +931,7 @@ export default function App() {
           axis="x"
           title="调整技能库宽度"
           onDrag={(dx) => {
-            if (layout.libraryCollapsed) return
+            if (view.libraryCollapsed) return
             patchLayout({
               libraryWidth: Math.min(360, Math.max(140, layout.libraryWidth + dx)),
             })
@@ -903,7 +939,7 @@ export default function App() {
         />
 
         <div className="ide-center">
-          {!layout.debugMaximized && workspace === 'projectile' && (
+          {!view.debugMaximized && workspace === 'projectile' && (
             <div className="ide-timeline-main">
               {currentProjectile ? (
                 <ProjectileEditor
@@ -935,7 +971,7 @@ export default function App() {
             </div>
           )}
 
-          {!layout.debugMaximized && workspace === 'skill' && (
+          {!view.debugMaximized && workspace === 'skill' && (
             <div className="ide-timeline-main">
               <div className="ide-panel-head">
                 <span>技能时间轴 · 核心编辑区</span>
@@ -973,13 +1009,13 @@ export default function App() {
           )}
 
           {/* 最大化预览时变成「精简时间轴」；平时夹在轨道与场景之间方便边看边跳 */}
-          {!layout.debugCollapsed && workspace === 'skill' && (
+          {!view.debugCollapsed && workspace === 'skill' && (
             <ClipQuickJump
               file={draft}
               time={time}
               selected={selectedClip}
               showPresentation={layout.showPresentation}
-              compact={layout.debugMaximized}
+              compact={view.debugMaximized}
               onSeek={(t) => {
                 setPlaying(false)
                 clearAftermath()
@@ -989,12 +1025,12 @@ export default function App() {
             />
           )}
 
-          {!layout.debugMaximized && (
+          {!view.debugMaximized && (
             <Splitter
               axis="y"
               title="调整调试区高度"
               onDrag={(dy) => {
-                if (layout.debugCollapsed) return
+                if (view.debugCollapsed) return
                 patchLayout({
                   debugHeight: Math.min(
                     640,
@@ -1006,7 +1042,7 @@ export default function App() {
           )}
 
           <div
-            className={`ide-debug${layout.debugCollapsed ? ' collapsed' : ''}${layout.debugMaximized ? ' maximized' : ''}`}
+            className={`ide-debug${view.debugCollapsed ? ' collapsed' : ''}${view.debugMaximized ? ' maximized' : ''}`}
             style={debugStyle}
           >
             <div className="ide-debug-head">
@@ -1039,27 +1075,27 @@ export default function App() {
                 </span>
                 <WinChromeButton
                   kind="min"
-                  title={layout.debugCollapsed ? '展开' : '折叠'}
+                  title={view.debugCollapsed ? '展开' : '折叠'}
                   onClick={() =>
                     patchLayout({
-                      debugCollapsed: !layout.debugCollapsed,
+                      debugCollapsed: !view.debugCollapsed,
                       debugMaximized: false,
                     })
                   }
                 />
                 <WinChromeButton
-                  kind={layout.debugMaximized ? 'restore' : 'max'}
-                  title={layout.debugMaximized ? '向下还原' : '最大化'}
+                  kind={view.debugMaximized ? 'restore' : 'max'}
+                  title={view.debugMaximized ? '向下还原' : '最大化'}
                   onClick={() =>
                     patchLayout({
-                      debugMaximized: !layout.debugMaximized,
+                      debugMaximized: !view.debugMaximized,
                       debugCollapsed: false,
                     })
                   }
                 />
               </div>
             </div>
-            {!layout.debugCollapsed && (
+            {!view.debugCollapsed && (
               <div className="ide-debug-body">
                 {debugTab === 'preview' && (
                   <Preview2D
@@ -1254,7 +1290,7 @@ export default function App() {
               axis="x"
               title="调整检查器宽度"
               onDrag={(dx) => {
-                if (layout.inspectorCollapsed) return
+                if (view.inspectorCollapsed) return
                 patchLayout({
                   inspectorWidth: Math.min(
                     480,
@@ -1272,10 +1308,10 @@ export default function App() {
                 onPatchLogic={patchLogic}
                 projectileItems={projectileItems}
                 onOpenProjectile={openProjectileWorkspace}
-                collapsed={layout.inspectorCollapsed}
+                collapsed={view.inspectorCollapsed}
                 onToggleCollapse={() =>
                   patchLayout({
-                    inspectorCollapsed: !layout.inspectorCollapsed,
+                    inspectorCollapsed: !view.inspectorCollapsed,
                   })
                 }
               />
@@ -1283,6 +1319,24 @@ export default function App() {
           </>
         )}
       </div>
+
+      {isMobile && (
+        <nav className="mobile-nav">
+          {mobileTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={activeMobilePanel === tab.id ? 'active' : ''}
+              onClick={() => setMobilePanel(tab.id)}
+            >
+              {tab.label}
+              {tab.id === 'props' && selectedClip ? (
+                <span className="tab-dot" />
+              ) : null}
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   )
 }

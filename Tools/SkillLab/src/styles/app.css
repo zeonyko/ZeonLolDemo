@@ -2711,3 +2711,131 @@ button.linkish {
 button.linkish:hover {
   text-decoration: underline;
 }
+
+/* ========== 手机单面板布局 ========== */
+.ide.ide-mobile {
+  height: 100dvh;
+}
+
+.ide-mobile .ide-toolbar {
+  height: auto;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.ide-mobile .ide-toolbar .brand,
+.ide-mobile .ide-transport,
+.ide-mobile .ide-toolbar-actions {
+  justify-self: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ide-mobile .ide-toolbar .brand > strong {
+  display: none;
+}
+
+.ide-mobile .ide-toolbar .brand .workspace-tabs {
+  margin-left: 0;
+}
+
+.ide-mobile .ide-transport .time-readout {
+  min-width: 0;
+}
+
+.ide-mobile .ide-body {
+  flex: 1 1 auto;
+}
+
+.ide-mobile .splitter,
+.ide-mobile .ide-side-head .win-chrome-btn,
+.ide-mobile .ide-debug-actions .win-chrome-btn,
+.ide-mobile .inspector-dock-head .win-chrome-btn {
+  display: none;
+}
+
+.ide-mobile .ide-library,
+.ide-mobile .ide-inspector {
+  width: 100% !important;
+  flex: 1 1 auto;
+}
+
+.ide-mobile.mp-library .ide-center,
+.ide-mobile.mp-library .ide-inspector,
+.ide-mobile.mp-edit .ide-library,
+.ide-mobile.mp-edit .ide-inspector,
+.ide-mobile.mp-edit .ide-debug,
+.ide-mobile.mp-edit .clip-quick-jump,
+.ide-mobile.mp-preview .ide-library,
+.ide-mobile.mp-preview .ide-inspector,
+.ide-mobile.mp-props .ide-library,
+.ide-mobile.mp-props .ide-center {
+  display: none;
+}
+
+.ide-mobile .ide-timeline-main {
+  min-height: 0;
+}
+
+.ide-mobile input,
+.ide-mobile select,
+.ide-mobile textarea {
+  font-size: 16px;
+}
+
+.mobile-nav {
+  flex: 0 0 auto;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border-top: 1px solid var(--line);
+  background: var(--bg-elev);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-nav button {
+  position: relative;
+  height: 46px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.mobile-nav button.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.ide-mobile .preview-toolbar,
+.ide-mobile .clip-picker-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.ide-mobile .preview-toolbar > *,
+.ide-mobile .clip-picker-row > *,
+.ide-mobile .preview-toolbar .faction-legend,
+.ide-mobile .preview-toolbar .preview-overlay-toggles,
+.ide-mobile .preview-toolbar .preview-add-units {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.ide-mobile .preview-toolbar .legend-tip,
+.ide-mobile.mp-preview .ide-toolbar-actions {
+  display: none;
+}
