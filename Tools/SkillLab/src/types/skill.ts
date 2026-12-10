@@ -187,3 +187,5 @@ export function skillDuration(file: SkillConfigFile): number {
 export function cloneSkill(file: SkillConfigFile): SkillConfigFile {
   return structuredClone(file)
 }
+
+export type ClipRef = { side: 'logic' | 'presentation'; index: number }

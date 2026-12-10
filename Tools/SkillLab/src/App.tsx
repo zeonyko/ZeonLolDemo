@@ -5,11 +5,15 @@ import { Preview2D } from './components/Preview2D'
 import { SkillLibrary } from './components/SkillLibrary'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
+import { loadLibraryState, saveLibraryState } from './data/folders'
+import type { ChainStep } from './lib/chain'
+import { eventsUpTo, buildPlayback } from './sim/playback'
 import {
-  buildPlayback,
-  eventsUpTo,
-  sampleFrame,
-} from './sim/playback'
+  buildSandboxModel,
+  defaultSandboxUnits,
+  sampleSandbox,
+  type SandboxUnit,
+} from './sim/sandbox'
 import {
   cloneSkill,
   skillDuration,
@@ -28,7 +32,11 @@ export default function App() {
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [showPresentation, setShowPresentation] = useState(true)
+  const [showPresentation, setShowPresentation] = useState(false)
+  const [library, setLibrary] = useState(() => loadLibraryState(catalog))
+  const [sandboxUnits, setSandboxUnits] = useState<SandboxUnit[]>(() =>
+    defaultSandboxUnits(),
+  )
   const rafRef = useRef<number | null>(null)
   const lastTsRef = useRef<number | null>(null)
 
@@ -36,6 +44,10 @@ export default function App() {
     () => catalog.find((s) => s.id === selectedId) ?? null,
     [selectedId],
   )
+
+  useEffect(() => {
+    saveLibraryState(library)
+  }, [library])
 
   useEffect(() => {
     if (!source) {
@@ -46,25 +58,34 @@ export default function App() {
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
+    setSandboxUnits(defaultSandboxUnits())
   }, [source])
 
-  const model = useMemo(
+  const playbackModel = useMemo(
     () => (draft ? buildPlayback(draft) : null),
     [draft],
   )
-
-  const frame = useMemo(
-    () => (model ? sampleFrame(model, time) : null),
-    [model, time],
+  const sandboxModel = useMemo(
+    () => (draft ? buildSandboxModel(draft) : null),
+    [draft],
   )
+  const frame = useMemo(() => {
+    if (!sandboxModel || !draft) return null
+    return sampleSandbox(
+      sandboxModel,
+      time,
+      draft.Logic.Damage ?? 0,
+      sandboxUnits,
+    )
+  }, [sandboxModel, draft, time, sandboxUnits])
 
   const reachedEvents = useMemo(
-    () => (model ? eventsUpTo(model, time) : []),
-    [model, time],
+    () => (playbackModel ? eventsUpTo(playbackModel, time) : []),
+    [playbackModel, time],
   )
 
   useEffect(() => {
-    if (!playing || !model) {
+    if (!playing || !sandboxModel) {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
       rafRef.current = null
       lastTsRef.current = null
@@ -77,9 +98,9 @@ export default function App() {
       lastTsRef.current = ts
       setTime((prev) => {
         const next = prev + dt
-        if (next >= model.duration) {
+        if (next >= sandboxModel.duration) {
           setPlaying(false)
-          return model.duration
+          return sandboxModel.duration
         }
         return next
       })
@@ -90,7 +111,7 @@ export default function App() {
     return () => {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     }
-  }, [playing, model])
+  }, [playing, sandboxModel])
 
   function patchLogic(patch: Partial<SkillConfigFile['Logic']>) {
     setDraft((prev) => {
@@ -108,7 +129,7 @@ export default function App() {
         )
         return { ...prev, Logic: { ...prev.Logic, Clips } }
       }
-      const Clips = prev.Presentation.Clips.map((c, i) =>
+      const Clips = (prev.Presentation?.Clips ?? []).map((c, i) =>
         i === ref.index ? { ...c, ...patch } : c,
       )
       return {
@@ -116,10 +137,6 @@ export default function App() {
         Presentation: { ...prev.Presentation, Clips },
       }
     })
-  }
-
-  function moveClip(ref: ClipRef, nextTime: number) {
-    patchClip(ref, { Time: nextTime })
   }
 
   function exportJson() {
@@ -140,9 +157,16 @@ export default function App() {
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
+    setSandboxUnits(defaultSandboxUnits())
   }
 
-  if (!draft || !model || !frame || !source) {
+  function onSelectStep(step: ChainStep) {
+    setSelectedClip(step.ref)
+    setPlaying(false)
+    setTime(step.time)
+  }
+
+  if (!draft || !playbackModel || !sandboxModel || !frame || !source) {
     return (
       <div className="app">
         <header className="topbar">
@@ -167,7 +191,11 @@ export default function App() {
         </div>
         <div className="pill">{draft.Logic.Name}</div>
         <div className="topbar-actions">
-          <button type="button" className="ghost" onClick={() => setShowPresentation((v) => !v)}>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setShowPresentation((v) => !v)}
+          >
             {showPresentation ? '隐藏表现轨' : '显示表现轨'}
           </button>
           <button type="button" onClick={resetFromSource}>
@@ -183,6 +211,8 @@ export default function App() {
         <SkillLibrary
           items={catalog}
           selectedId={selectedId}
+          library={library}
+          onLibraryChange={setLibrary}
           onSelect={setSelectedId}
         />
 
@@ -239,20 +269,35 @@ export default function App() {
               setTime(t)
             }}
             onSelect={setSelectedClip}
-            onMoveClip={moveClip}
+            onMoveClip={(ref, nextTime) => patchClip(ref, { Time: nextTime })}
+            onResizeClip={(ref, nextDuration) =>
+              patchClip(ref, { Duration: nextDuration })
+            }
           />
         </div>
 
         <Inspector
           file={draft}
           selected={selectedClip}
+          time={time}
           onPatchLogic={patchLogic}
           onPatchClip={patchClip}
+          onSelectStep={onSelectStep}
+          onClearSelection={() => setSelectedClip(null)}
         />
 
         <div className="preview-panel">
-          <Preview2D model={model} frame={frame} />
-          <EventLog model={model} time={time} events={reachedEvents} />
+          <Preview2D
+            model={sandboxModel}
+            frame={frame}
+            units={sandboxUnits}
+            onUnitsChange={setSandboxUnits}
+          />
+          <EventLog
+            model={playbackModel}
+            time={time}
+            events={reachedEvents}
+          />
         </div>
       </div>
     </div>
