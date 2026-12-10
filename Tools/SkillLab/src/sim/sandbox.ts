@@ -67,6 +67,15 @@ export interface ActiveArea {
   expiresAt: number
 }
 
+export interface HitLogEntry {
+  at: number
+  unitId: string
+  label: string
+  amount: number
+  source: string
+  kind: 'damage' | 'capped'
+}
+
 export interface SandboxFrame {
   time: number
   duration: number
@@ -82,6 +91,8 @@ export interface SandboxFrame {
   areas: ActiveArea[]
   buffs: AppliedBuff[]
   flashes: HitFlash[]
+  /** 截至当前时刻的命中流水（调试用） */
+  hitLog: HitLogEntry[]
   lastKey: string
   projectiles: LiveProjectile[]
 }
@@ -103,6 +114,8 @@ export interface SandboxModel {
   hasShapeHits: boolean
   hasAreaSpawns: boolean
   hasProjectiles: boolean
+  /** 主弹道宽度，方向走廊预览用 */
+  projectileWidth: number
 }
 
 /** 预览图层：语义不同，默认按技能内容开关 */
@@ -179,8 +192,22 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
   const isSingleTarget = allowedTargets === 1
   const needsAimDirection =
     !isSingleTarget && (allowedTargets === 2 || allowedTargets === 3)
+  const baseDuration = skillDuration(file)
+  // 方向弹道可能比时间轴更长，预览要能播完飞过目标的命中
+  let projectileTail = 0
+  for (const clip of logicClips) {
+    for (const spawn of clip.Hit?.ProjectileSpawns ?? []) {
+      const logic = findProjectile(spawn.ProjectileId)?.file.Logic
+      const speed = Math.max(logic?.Speed ?? 14, 1)
+      const maxDistance = logic?.MaxDistance ?? 12
+      projectileTail = Math.max(
+        projectileTail,
+        clip.Time + maxDistance / speed + 0.35,
+      )
+    }
+  }
   return {
-    duration: skillDuration(file),
+    duration: Math.max(baseDuration, projectileTail),
     castRange: file.Logic.CastRange ?? 0,
     allowedTargets,
     isAutoAttack,
@@ -193,6 +220,15 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
     hasShapeHits: logicClips.some((c) => !!c.Hit?.ShapeHits?.length),
     hasAreaSpawns: logicClips.some((c) => !!c.Hit?.AreaSpawns?.length),
     hasProjectiles: logicClips.some((c) => !!c.Hit?.ProjectileSpawns?.length),
+    projectileWidth: (() => {
+      for (const clip of logicClips) {
+        for (const spawn of clip.Hit?.ProjectileSpawns ?? []) {
+          const w = findProjectile(spawn.ProjectileId)?.file.Logic?.Width
+          if (w && w > 0) return w
+        }
+      }
+      return 0.8
+    })(),
   }
 }
 
@@ -271,6 +307,8 @@ function pushFlash(
   amount: number,
   at: number,
   kind: HitFlash['kind'] = 'damage',
+  hitLog?: HitLogEntry[],
+  source?: string,
 ): void {
   const stack = flashes.filter(
     (f) => f.unitId === unit.id && Math.abs(f.at - at) < 0.02,
@@ -283,6 +321,14 @@ function pushFlash(
     y: unit.y,
     stack,
     kind,
+  })
+  hitLog?.push({
+    at,
+    unitId: unit.id,
+    label: unit.label,
+    amount,
+    source: source ?? 'hit',
+    kind: kind ?? 'damage',
   })
 }
 
@@ -308,6 +354,7 @@ export function sampleSandbox(
   const projectiles: LiveProjectile[] = []
   const areas: ActiveArea[] = []
   const damagedByProjectile = new Set<string>()
+  const hitLog: HitLogEntry[] = []
   let lastKey = ''
   let facing = 0
 
@@ -408,12 +455,28 @@ export function sampleSandbox(
           const { unit } = entry
           if (index >= maxTargets) {
             // 在判定体内，但被最大目标数挡住——预览里标出来，避免误以为没进框
-            pushFlash(flashes, unit, 0, clip.Time, 'capped')
+            pushFlash(
+              flashes,
+              unit,
+              0,
+              clip.Time,
+              'capped',
+              hitLog,
+              `Shape · ${hit.Shape?.ShapeType ?? '?'}`,
+            )
             return
           }
           const amount = estimateDamage(baseDamage, hit)
           unit.hp = Math.max(0, unit.hp - amount)
-          pushFlash(flashes, unit, amount, clip.Time, 'damage')
+          pushFlash(
+            flashes,
+            unit,
+            amount,
+            clip.Time,
+            'damage',
+            hitLog,
+            `Shape · ${hit.Shape?.ShapeType ?? '?'}`,
+          )
           for (const b of hit.Effect?.TargetBuffs ?? []) {
             buffs.push({
               unitId: unit.id,
@@ -537,17 +600,26 @@ export function sampleSandbox(
           impacted,
         })
 
-        if (!impacted || damagedByProjectile.has(id)) continue
-        damagedByProjectile.add(id)
-
         if (model.isSingleTarget && lockTarget) {
+          if (t < impactAt) continue
+          const key = `${id}->${lockTarget.id}`
+          if (damagedByProjectile.has(key)) continue
+          damagedByProjectile.add(key)
           lockTarget.hp = Math.max(0, lockTarget.hp - amount)
-          pushFlash(flashes, lockTarget, amount, impactAt)
+          pushFlash(
+            flashes,
+            lockTarget,
+            amount,
+            impactAt,
+            'damage',
+            hitLog,
+            `子弹 · ${name}`,
+          )
           continue
         }
 
-        // 方向技：扫射路径上的单位（按距离，吃 MaxTargets）
-        const halfW = width * 0.5
+        // 方向技：飞过单位的瞬间命中（不是飞到 MaxDistance 才结算）
+        const halfW = width * 0.5 + 0.35
         const alongHits = units
           .filter((u) => {
             if (u.id === casterId) return false
@@ -555,9 +627,9 @@ export function sampleSandbox(
             const toX = u.x - liveCaster.x
             const toY = u.y - liveCaster.y
             const along = toX * dirX + toY * dirY
-            if (along < 0 || along > travel) return false
+            if (along < 0.05 || along > travel) return false
             const lat = Math.abs(toX * -dirY + toY * dirX)
-            return lat <= halfW + 0.35
+            return lat <= halfW
           })
           .map((u) => ({
             unit: u,
@@ -565,11 +637,43 @@ export function sampleSandbox(
               (u.x - liveCaster.x) * dirX + (u.y - liveCaster.y) * dirY,
           }))
           .sort((a, b) => a.along - b.along)
-          .slice(0, maxTargets)
 
+        let hitCount = 0
         for (const hit of alongHits) {
+          const hitAt = clip.Time + hit.along / speed
+          if (t < hitAt) continue
+          if (hitCount >= maxTargets) {
+            const key = `${id}->${hit.unit.id}:cap`
+            if (damagedByProjectile.has(key)) continue
+            damagedByProjectile.add(key)
+            pushFlash(
+              flashes,
+              hit.unit,
+              0,
+              hitAt,
+              'capped',
+              hitLog,
+              `子弹 · ${name}`,
+            )
+            continue
+          }
+          const key = `${id}->${hit.unit.id}`
+          if (damagedByProjectile.has(key)) {
+            hitCount += 1
+            continue
+          }
+          damagedByProjectile.add(key)
+          hitCount += 1
           hit.unit.hp = Math.max(0, hit.unit.hp - amount)
-          pushFlash(flashes, hit.unit, amount, impactAt)
+          pushFlash(
+            flashes,
+            hit.unit,
+            amount,
+            hitAt,
+            'damage',
+            hitLog,
+            `子弹 · ${name}`,
+          )
         }
       }
     }
@@ -597,6 +701,9 @@ export function sampleSandbox(
     areas: areas.filter((a) => t <= a.expiresAt && t >= a.bornAt - 1e-4),
     buffs: buffs.filter((b) => t <= b.until),
     flashes: flashes.filter((f) => t - f.at >= 0 && t - f.at < 0.95),
+    hitLog: hitLog
+      .filter((h) => h.at <= t + 1e-4)
+      .sort((a, b) => a.at - b.at || a.unitId.localeCompare(b.unitId)),
     lastKey,
     projectiles: projectiles.filter((p) => t >= p.bornAt && t <= p.impactAt + 0.18),
   }

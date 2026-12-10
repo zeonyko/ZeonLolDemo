@@ -389,7 +389,8 @@ export default function App() {
     )
   }
 
-  const duration = skillDuration(draft)
+  // 含弹道尾段，可能长于纯时间轴
+  const duration = sandboxModel?.duration ?? skillDuration(draft)
   const libraryW = layout.libraryCollapsed ? 36 : layout.libraryWidth
   const inspectorW = layout.inspectorCollapsed ? 36 : layout.inspectorWidth
   const debugStyle = layout.debugCollapsed
@@ -397,6 +398,18 @@ export default function App() {
     : layout.debugMaximized
       ? { flex: '1 1 auto' as const, minHeight: 0, height: 'auto' as const }
       : { height: layout.debugHeight, flex: '0 0 auto' as const }
+
+  const aimModeLabel =
+    sandboxModel?.isSingleTarget
+      ? '单体锁敌'
+      : sandboxModel?.needsAimDirection
+        ? sandboxModel.allowedTargets === 2
+          ? '落点'
+          : '方向'
+        : '自身'
+  const facingDeg = frame
+    ? ((frame.facing * 180) / Math.PI + 360) % 360
+    : 0
 
   return (
     <div className="ide timeline-driven">
@@ -412,7 +425,7 @@ export default function App() {
             type="button"
             className="primary"
             onClick={() => {
-              if (time >= duration) setTime(0)
+              if (time >= duration - 1e-4) setTime(0)
               setPlaying((p) => !p)
             }}
           >
@@ -671,21 +684,123 @@ export default function App() {
                     events={reachedEvents}
                   />
                 )}
-                {debugTab === 'info' && (
+                {debugTab === 'info' && frame && sandboxModel && (
                   <div className="debug-info">
-                    <div>架构 · Timeline 驱动（无节点画布）</div>
-                    <div>技能 ID · {draft.Logic.SkillId}</div>
-                    <div>逻辑 Clip · {draft.Logic.Clips.length}</div>
-                    <div>
-                      表现 Clip · {draft.Presentation?.Clips?.length ?? 0}
+                    <div className="debug-info-grid">
+                      <div>
+                        <span className="k">技能</span>
+                        <span>
+                          {sandboxModel.name} · {sandboxModel.skillId}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="k">瞄准</span>
+                        <span>
+                          {aimModeLabel}
+                          {draft.Logic.IsAutoAttack ? ' · 普攻' : ''}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="k">时间</span>
+                        <span>
+                          {frame.time.toFixed(3)}s / {frame.duration.toFixed(2)}s
+                          {frame.lastKey ? ` · ${frame.lastKey}` : ''}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="k">朝向</span>
+                        <span>
+                          {facingDeg.toFixed(0)}°
+                          {sandboxAutoAim ? ' · 自动' : ' · 手动'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="k">锁定</span>
+                        <span>
+                          {sandboxModel.isSingleTarget
+                            ? lockedTargetId ?? '未选'
+                            : '—（非锁敌）'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="k">射程</span>
+                        <span>{sandboxModel.castRange.toFixed(1)}</span>
+                      </div>
                     </div>
-                    <div>
-                      选中 ·{' '}
-                      {selectedClip
-                        ? `${selectedClip.side}:${selectedClip.index}`
-                        : '无'}
+
+                    <div className="debug-section">
+                      <div className="debug-section-title">单位 HP</div>
+                      <ul className="debug-list">
+                        {frame.units.map((u) => (
+                          <li key={u.id}>
+                            <span className={`fac fac-${u.faction}`}>
+                              {u.label}
+                            </span>
+                            <span>
+                              {Math.round(u.hp)}/{u.maxHp}
+                            </span>
+                            <span className="muted">
+                              ({u.x.toFixed(1)}, {u.y.toFixed(1)})
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <div>JSON Schema 保持兼容，仅 UI 重组</div>
+
+                    <div className="debug-section">
+                      <div className="debug-section-title">
+                        弹道 {frame.projectiles.length}
+                      </div>
+                      {frame.projectiles.length === 0 ? (
+                        <div className="muted">当前时刻无飞行子弹</div>
+                      ) : (
+                        <ul className="debug-list">
+                          {frame.projectiles.map((p) => (
+                            <li key={p.id}>
+                              <span>{p.name}</span>
+                              <span>
+                                {(p.progress * 100).toFixed(0)}%
+                                {p.impacted ? ' · 到达' : ''}
+                              </span>
+                              <span className="muted">
+                                宽 {p.width.toFixed(2)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="debug-section">
+                      <div className="debug-section-title">
+                        命中流水 {frame.hitLog.length}
+                      </div>
+                      {frame.hitLog.length === 0 ? (
+                        <div className="muted">
+                          尚无命中。方向技：把敌军摆在朝向射线内并播放。
+                        </div>
+                      ) : (
+                        <ul className="debug-list">
+                          {frame.hitLog.map((h, i) => (
+                            <li key={`${h.at}-${h.unitId}-${i}`}>
+                              <span className="mono">
+                                {h.at.toFixed(2)}s
+                              </span>
+                              <span
+                                className={
+                                  h.kind === 'capped' ? 'warn' : 'dmg'
+                                }
+                              >
+                                {h.kind === 'capped'
+                                  ? `人数上限 · ${h.label}`
+                                  : `${h.label} -${h.amount}`}
+                              </span>
+                              <span className="muted">{h.source}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

@@ -134,6 +134,23 @@ export function Preview2D({
         )
       }
 
+      // 方向技：朝向命中走廊（宽 = 子弹 Width），方便摆目标
+      if (model.needsAimDirection && caster && ov.castRange) {
+        const corridorLen = Math.max(frame.castRange || model.castRange, 4)
+        const corridorW =
+          frame.projectiles[0]?.width ?? model.projectileWidth
+        drawAimCorridor(
+          ctx,
+          screenOf,
+          caster.x,
+          caster.y,
+          frame.facing,
+          corridorLen,
+          corridorW,
+          scale,
+        )
+      }
+
       // 区域：持续场，跟瞬间判定体分开
       if (ov.areas) {
         for (const area of frame.areas) {
@@ -873,6 +890,44 @@ function drawLockRing(
   ctx.textAlign = 'center'
   ctx.fillText('LOCK', x, y - 20)
   ctx.textAlign = 'start'
+}
+
+function drawAimCorridor(
+  ctx: CanvasRenderingContext2D,
+  screenOf: (x: number, y: number) => { x: number; y: number },
+  ox: number,
+  oy: number,
+  facing: number,
+  length: number,
+  width: number,
+  scale: number,
+) {
+  const dirX = Math.cos(facing)
+  const dirY = Math.sin(facing)
+  const half = Math.max(width, 0.2) * 0.5
+  const latX = -dirY
+  const latY = dirX
+  const tipX = ox + dirX * length
+  const tipY = oy + dirY * length
+  const corners = [
+    screenOf(ox + latX * half, oy + latY * half),
+    screenOf(tipX + latX * half, tipY + latY * half),
+    screenOf(tipX - latX * half, tipY - latY * half),
+    screenOf(ox - latX * half, oy - latY * half),
+  ]
+  ctx.beginPath()
+  ctx.moveTo(corners[0].x, corners[0].y)
+  for (let i = 1; i < corners.length; i += 1) {
+    ctx.lineTo(corners[i].x, corners[i].y)
+  }
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(61, 214, 198, 0.08)'
+  ctx.strokeStyle = 'rgba(61, 214, 198, 0.42)'
+  ctx.setLineDash([6, 4])
+  ctx.fill()
+  ctx.stroke()
+  ctx.setLineDash([])
+  void scale
 }
 
 function drawFacingArrow(

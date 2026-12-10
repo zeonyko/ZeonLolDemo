@@ -1902,12 +1902,91 @@ button:disabled {
 }
 
 .debug-info {
-  padding: 12px;
+  padding: 12px 14px 16px;
   display: grid;
-  gap: 8px;
-  color: var(--text-dim);
+  gap: 12px;
+  color: var(--text);
   font-family: var(--mono);
   font-size: 12px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.debug-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 16px;
+}
+
+.debug-info-grid > div {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.debug-info .k {
+  color: var(--text-dim);
+  flex: 0 0 36px;
+}
+
+.debug-section-title {
+  color: var(--text-dim);
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.debug-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.debug-list li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.debug-info .muted {
+  color: var(--text-dim);
+}
+
+.debug-info .mono {
+  color: var(--accent);
+  min-width: 52px;
+}
+
+.debug-info .dmg {
+  color: #ff7a90;
+}
+
+.debug-info .warn {
+  color: #ffd36a;
+}
+
+.debug-info .fac {
+  min-width: 28px;
+}
+
+.debug-info .fac-enemy {
+  color: #ff7a90;
+}
+
+.debug-info .fac-self {
+  color: #3dd6c6;
+}
+
+.debug-info .fac-ally {
+  color: #6ea8fe;
+}
+
+.debug-info .fac-neutral {
+  color: #c9a227;
 }
 
 .splitter {
