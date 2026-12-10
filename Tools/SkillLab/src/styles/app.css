@@ -1627,7 +1627,8 @@ button:disabled {
 .ide-toolbar {
   height: var(--header-h);
   flex: 0 0 var(--header-h);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 0 12px;
@@ -1636,7 +1637,7 @@ button:disabled {
 }
 
 .ide-toolbar .brand {
-  flex: 0 1 auto;
+  justify-self: start;
   min-width: 0;
 }
 
@@ -1648,12 +1649,10 @@ button:disabled {
 .ide-transport {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 0 10px;
-  border-left: 1px solid var(--line-soft);
-  border-right: 1px solid var(--line-soft);
+  justify-self: center;
+  padding: 0 12px;
 }
 
 .ide-transport .time-readout {
@@ -1664,8 +1663,10 @@ button:disabled {
 .ide-toolbar-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  flex: 0 1 auto;
+  justify-self: end;
+  min-width: 0;
   flex-wrap: nowrap;
 }
 
