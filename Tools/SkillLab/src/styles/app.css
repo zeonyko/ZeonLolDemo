@@ -714,6 +714,18 @@ button:disabled {
   width: 100%;
   height: 100%;
   display: block;
+  cursor: default;
+  touch-action: none;
+}
+
+.preview-canvas-wrap canvas.panning {
+  cursor: grabbing;
+}
+
+.preview-reset-view {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 8px;
 }
 
 .event-list {

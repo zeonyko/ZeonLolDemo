@@ -14,11 +14,14 @@ interface Props {
   onUnitsChange: (units: SandboxUnit[]) => void
 }
 
-const SCALE = 34
+const BASE_SCALE = 34
 
 export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const dragRef = useRef<{ id: string; ox: number; oy: number } | null>(null)
+  const unitDragRef = useRef<{ id: string } | null>(null)
+  const panDragRef = useRef<{ lastX: number; lastY: number } | null>(null)
+  const viewRef = useRef({ panX: 0, panY: 0, scale: BASE_SCALE })
+  const drawRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -26,23 +29,27 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
     const parent = canvas.parentElement
     if (!parent) return
 
+    const originBase = (w: number, h: number) => ({
+      x: w * 0.3 + viewRef.current.panX,
+      y: h * 0.55 + viewRef.current.panY,
+    })
+
     const toWorld = (sx: number, sy: number, w: number, h: number) => {
-      const originX = w * 0.3
-      const originY = h * 0.55
+      const o = originBase(w, h)
+      const scale = viewRef.current.scale
       return {
-        x: (sx - originX) / SCALE,
-        y: (originY - sy) / SCALE,
+        x: (sx - o.x) / scale,
+        y: (o.y - sy) / scale,
       }
     }
 
-    const resize = () => {
-      const rect = parent.getBoundingClientRect()
-      const dpr = window.devicePixelRatio || 1
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr))
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr))
-      canvas.style.width = `${rect.width}px`
-      canvas.style.height = `${rect.height}px`
-      draw()
+    const toScreen = (x: number, y: number, w: number, h: number) => {
+      const o = originBase(w, h)
+      const scale = viewRef.current.scale
+      return {
+        x: o.x + x * scale,
+        y: o.y - y * scale,
+      }
     }
 
     const draw = () => {
@@ -54,20 +61,19 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       const h = canvas.clientHeight
       ctx.clearRect(0, 0, w, h)
 
-      const originX = w * 0.3
-      const originY = h * 0.55
-      const toScreen = (x: number, y: number) => ({
-        x: originX + x * SCALE,
-        y: originY - y * SCALE,
-      })
+      const scale = viewRef.current.scale
+      const screenOf = (x: number, y: number) => toScreen(x, y, w, h)
+
+      // 网格（随相机平移）
+      drawGrid(ctx, w, h, viewRef.current.panX, viewRef.current.panY, scale)
 
       if (model.castRange > 0) {
         const caster = frame.units.find((u) => u.id === frame.casterId)
-        const c = toScreen(caster?.x ?? 0, caster?.y ?? 0)
+        const c = screenOf(caster?.x ?? 0, caster?.y ?? 0)
         ctx.beginPath()
         ctx.strokeStyle = 'rgba(61, 214, 198, 0.35)'
         ctx.setLineDash([4, 4])
-        ctx.arc(c.x, c.y, model.castRange * SCALE, 0, Math.PI * 2)
+        ctx.arc(c.x, c.y, model.castRange * scale, 0, Math.PI * 2)
         ctx.stroke()
         ctx.setLineDash([])
       }
@@ -75,12 +81,20 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       for (const active of frame.activeShapes) {
         const caster = frame.units.find((u) => u.id === frame.casterId)
         if (!caster) continue
-        drawShape(ctx, toScreen, caster.x, caster.y, frame.facing, active.hit.Shape)
+        drawShape(
+          ctx,
+          (x, y) => screenOf(x, y),
+          caster.x,
+          caster.y,
+          frame.facing,
+          active.hit.Shape,
+          scale,
+        )
       }
 
       for (const p of frame.projectiles) {
-        const a = toScreen(p.x0, p.y0)
-        const b = toScreen(p.x1, p.y1)
+        const a = screenOf(p.x0, p.y0)
+        const b = screenOf(p.x1, p.y1)
         ctx.beginPath()
         ctx.strokeStyle = 'rgba(240, 166, 110, 0.9)'
         ctx.moveTo(a.x, a.y)
@@ -89,7 +103,7 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       }
 
       for (const unit of frame.units) {
-        const s = toScreen(unit.x, unit.y)
+        const s = screenOf(unit.x, unit.y)
         const flashing = frame.flashes.some((f) => f.unitId === unit.id)
         drawUnit(ctx, s.x, s.y, unit, flashing)
         const unitBuffs = frame.buffs.filter((b) => b.unitId === unit.id)
@@ -127,6 +141,18 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       ctx.fillText(frame.lastKey || '—', 110, 46)
     }
 
+    drawRef.current = draw
+
+    const resize = () => {
+      const rect = parent.getBoundingClientRect()
+      const dpr = window.devicePixelRatio || 1
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr))
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr))
+      canvas.style.width = `${rect.width}px`
+      canvas.style.height = `${rect.height}px`
+      draw()
+    }
+
     const hitTest = (sx: number, sy: number) => {
       const w = canvas.clientWidth
       const h = canvas.clientHeight
@@ -144,6 +170,18 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
     }
 
     const onDown = (e: PointerEvent) => {
+      // Unity 场景视图：中键拖动平移视图
+      if (e.button === 1) {
+        e.preventDefault()
+        panDragRef.current = { lastX: e.clientX, lastY: e.clientY }
+        unitDragRef.current = null
+        canvas.setPointerCapture(e.pointerId)
+        canvas.classList.add('panning')
+        return
+      }
+
+      if (e.button !== 0) return
+
       const rect = canvas.getBoundingClientRect()
       const sx = e.clientX - rect.left
       const sy = e.clientY - rect.top
@@ -155,51 +193,107 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
         const next = order[(idx + 1) % order.length]
         onUnitsChange(
           units.map((u) =>
-            u.id === unit.id ? { ...u, faction: next, label: nextLabel(next, u) } : u,
+            u.id === unit.id
+              ? { ...u, faction: next, label: nextLabel(next, u) }
+              : u,
           ),
         )
         return
       }
-      dragRef.current = { id: unit.id, ox: sx, oy: sy }
+      unitDragRef.current = { id: unit.id }
       canvas.setPointerCapture(e.pointerId)
     }
 
     const onMove = (e: PointerEvent) => {
-      if (!dragRef.current) return
+      if (panDragRef.current) {
+        const dx = e.clientX - panDragRef.current.lastX
+        const dy = e.clientY - panDragRef.current.lastY
+        panDragRef.current = { lastX: e.clientX, lastY: e.clientY }
+        viewRef.current.panX += dx
+        viewRef.current.panY += dy
+        draw()
+        return
+      }
+      if (!unitDragRef.current) return
       const rect = canvas.getBoundingClientRect()
       const sx = e.clientX - rect.left
       const sy = e.clientY - rect.top
       const world = toWorld(sx, sy, canvas.clientWidth, canvas.clientHeight)
       onUnitsChange(
         units.map((u) =>
-          u.id === dragRef.current!.id ? { ...u, x: world.x, y: world.y } : u,
+          u.id === unitDragRef.current!.id
+            ? { ...u, x: world.x, y: world.y }
+            : u,
         ),
       )
     }
 
-    const onUp = () => {
-      dragRef.current = null
+    const onUp = (e: PointerEvent) => {
+      if (panDragRef.current) {
+        panDragRef.current = null
+        canvas.classList.remove('panning')
+        try {
+          canvas.releasePointerCapture(e.pointerId)
+        } catch {
+          /* ignore */
+        }
+      }
+      unitDragRef.current = null
+    }
+
+    // 阻止中键默认的自动滚动 / 新标签行为（需在 mousedown 阶段拦截）
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button === 1) e.preventDefault()
+    }
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button === 1) e.preventDefault()
+    }
+    const onContextMenu = (e: Event) => {
+      if (panDragRef.current) e.preventDefault()
+    }
+    const onLostCapture = () => {
+      panDragRef.current = null
+      unitDragRef.current = null
+      canvas.classList.remove('panning')
     }
 
     resize()
     const ro = new ResizeObserver(resize)
     ro.observe(parent)
+    canvas.addEventListener('mousedown', onMouseDown)
     canvas.addEventListener('pointerdown', onDown)
     canvas.addEventListener('pointermove', onMove)
     canvas.addEventListener('pointerup', onUp)
+    canvas.addEventListener('pointercancel', onUp)
+    canvas.addEventListener('lostpointercapture', onLostCapture)
+    canvas.addEventListener('auxclick', onAuxClick)
+    canvas.addEventListener('contextmenu', onContextMenu)
     return () => {
       ro.disconnect()
+      canvas.removeEventListener('mousedown', onMouseDown)
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
       canvas.removeEventListener('pointerup', onUp)
+      canvas.removeEventListener('pointercancel', onUp)
+      canvas.removeEventListener('lostpointercapture', onLostCapture)
+      canvas.removeEventListener('auxclick', onAuxClick)
+      canvas.removeEventListener('contextmenu', onContextMenu)
     }
   }, [model, frame, units, onUnitsChange])
+
+  function resetView() {
+    viewRef.current = { panX: 0, panY: 0, scale: BASE_SCALE }
+    drawRef.current()
+  }
 
   return (
     <div className="subpanel">
       <div className="panel-title">
         <span>运行预览</span>
         <span className="pill">沙盘</span>
+        <button type="button" className="ghost preview-reset-view" onClick={resetView}>
+          复位视角
+        </button>
       </div>
       <div className="faction-legend">
         {(['enemy', 'ally', 'neutral', 'self'] as const).map((f) => (
@@ -208,7 +302,9 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
             {FACTION_LABEL[f]}
           </span>
         ))}
-        <span className="legend-tip">拖拽单位 · Shift+点切换阵营</span>
+        <span className="legend-tip">
+          中键拖动画布 · 拖拽单位 · Shift+点切换阵营
+        </span>
       </div>
       <div className="preview-canvas-wrap">
         <canvas ref={canvasRef} />
@@ -217,8 +313,51 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
   )
 }
 
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  panX: number,
+  panY: number,
+  scale: number,
+) {
+  const originX = w * 0.3 + panX
+  const originY = h * 0.55 + panY
+  const step = scale
+
+  ctx.fillStyle = '#0f141c'
+  ctx.fillRect(0, 0, w, h)
+
+  ctx.strokeStyle = 'rgba(42, 52, 68, 0.7)'
+  ctx.lineWidth = 1
+  const startX = originX % step
+  const startY = originY % step
+  ctx.beginPath()
+  for (let x = startX; x < w; x += step) {
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, h)
+  }
+  for (let y = startY; y < h; y += step) {
+    ctx.moveTo(0, y)
+    ctx.lineTo(w, y)
+  }
+  ctx.stroke()
+
+  // 世界原点十字
+  ctx.strokeStyle = 'rgba(61, 214, 198, 0.25)'
+  ctx.beginPath()
+  ctx.moveTo(originX, 0)
+  ctx.lineTo(originX, h)
+  ctx.moveTo(0, originY)
+  ctx.lineTo(w, originY)
+  ctx.stroke()
+}
+
 function nextLabel(faction: SandboxUnit['faction'], unit: SandboxUnit): string {
-  if (faction === 'enemy') return unit.label.startsWith('A') || unit.label.startsWith('N') ? 'E' : unit.label
+  if (faction === 'enemy')
+    return unit.label.startsWith('A') || unit.label.startsWith('N')
+      ? 'E'
+      : unit.label
   if (faction === 'ally') return 'A'
   if (faction === 'neutral') return 'N'
   return unit.label
@@ -244,7 +383,6 @@ function drawUnit(
   ctx.textAlign = 'start'
   ctx.textBaseline = 'alphabetic'
 
-  // hp bar
   const ratio = unit.maxHp > 0 ? unit.hp / unit.maxHp : 0
   ctx.fillStyle = 'rgba(0,0,0,0.45)'
   ctx.fillRect(x - 14, y + 12, 28, 4)
@@ -267,6 +405,7 @@ function drawShape(
     OffsetY: number
     OffsetZ: number
   },
+  scale: number,
 ) {
   const ox = shape.OffsetZ || 0
   const oy = shape.OffsetX || 0
@@ -283,13 +422,13 @@ function drawShape(
 
   const type = shape.ShapeType
   if (type === 1) {
-    const r = Math.max(shape.SizeX, 0.2) * SCALE
+    const r = Math.max(shape.SizeX, 0.2) * scale
     ctx.beginPath()
     ctx.arc(0, 0, r, 0, Math.PI * 2)
     ctx.fill()
     ctx.stroke()
   } else if (type === 2) {
-    const r = Math.max(shape.SizeX, 0.2) * SCALE
+    const r = Math.max(shape.SizeX, 0.2) * scale
     const half = ((shape.SizeY || 60) * Math.PI) / 180 / 2
     ctx.beginPath()
     ctx.moveTo(0, 0)
@@ -298,8 +437,8 @@ function drawShape(
     ctx.fill()
     ctx.stroke()
   } else {
-    const hw = Math.max(shape.SizeX, 0.2) * SCALE * 0.5
-    const hh = Math.max(shape.SizeY || shape.SizeX, 0.2) * SCALE * 0.5
+    const hw = Math.max(shape.SizeX, 0.2) * scale * 0.5
+    const hh = Math.max(shape.SizeY || shape.SizeX, 0.2) * scale * 0.5
     ctx.beginPath()
     ctx.rect(-hw, -hh, hw * 2, hh * 2)
     ctx.fill()
