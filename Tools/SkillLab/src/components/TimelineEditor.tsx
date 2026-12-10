@@ -5,12 +5,16 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
 import {
-  TRACK_META,
-  clipEnd,
-  skillDuration,
-} from '../types/skill'
+  ADDABLE_TRACKS,
+  CLIP_TEMPLATES,
+  DEFAULT_VISIBLE_TRACKS,
+  clipBlockColor,
+  clipKindHint,
+  type ClipTemplate,
+} from '../lib/clipVisual'
+import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
+import { TRACK_META, clipEnd, skillDuration } from '../types/skill'
 
 export type { ClipRef }
 
@@ -28,33 +32,15 @@ interface Props {
   onSelect: (ref: ClipRef | null) => void
   onMoveClip: (ref: ClipRef, nextTime: number) => void
   onResizeClip: (ref: ClipRef, nextDuration: number) => void
+  onAddClip: (side: ClipRef['side'], clip: SkillClip) => void
+  onDeleteClip: (ref: ClipRef) => void
+  onClearTrack: (trackId: number) => void
   focusClipKey?: string | null
 }
 
 const MIN_WIDTH = 24
 const MIN_ZOOM = 60
 const MAX_ZOOM = 800
-
-interface TrackGroup {
-  id: string
-  label: string
-  tracks: number[]
-}
-
-/** 视觉分组：映射现有 Track，不改 JSON 语义 */
-const LOGIC_GROUPS: TrackGroup[] = [
-  { id: 'phase', label: 'Phase · 阶段 / Hit', tracks: [10] },
-  { id: 'movement', label: 'Movement · 位移', tracks: [12] },
-  { id: 'state', label: 'State · 可取消 / 可接招', tracks: [13, 14] },
-]
-
-const PRESENTATION_GROUPS: TrackGroup[] = [
-  { id: 'anim', label: 'Animation · 动画', tracks: [0] },
-  { id: 'vfx', label: 'VFX · 特效', tracks: [2] },
-  { id: 'audio', label: 'Audio · 音频', tracks: [1] },
-  { id: 'cam', label: 'Camera · 镜头', tracks: [3] },
-  { id: 'hitstop', label: 'HitStop · 顿帧', tracks: [4] },
-]
 
 function refKey(ref: ClipRef): string {
   return `${ref.side}:${ref.index}`
@@ -91,21 +77,42 @@ export function TimelineEditor({
   onSelect,
   onMoveClip,
   onResizeClip,
+  onAddClip,
+  onDeleteClip,
+  onClearTrack,
   focusClipKey,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [pxPerSec, setPxPerSec] = useState(280)
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [extraTracks, setExtraTracks] = useState<number[]>([])
+  const [addMenuOpen, setAddMenuOpen] = useState(false)
   const duration = Math.max(skillDuration(file), 1.2)
   const width = Math.max(duration * pxPerSec + 160, 800)
 
-  const groups = useMemo(
-    () =>
-      showPresentation
-        ? [...LOGIC_GROUPS, ...PRESENTATION_GROUPS]
-        : LOGIC_GROUPS,
-    [showPresentation],
-  )
+  const baseTracks = useMemo(() => {
+    const list = [...DEFAULT_VISIBLE_TRACKS]
+    return showPresentation
+      ? list
+      : list.filter((t) => TRACK_META[t]?.side === 'logic')
+  }, [showPresentation])
+
+  const tracks = useMemo(() => {
+    const set = new Set([...baseTracks, ...extraTracks])
+    // 有 clip 的轨道也显示
+    for (const c of file.Logic.Clips) set.add(c.Track)
+    if (showPresentation) {
+      for (const c of file.Presentation?.Clips ?? []) set.add(c.Track)
+    }
+    return [...set].sort((a, b) => {
+      const order = [...DEFAULT_VISIBLE_TRACKS]
+      const ia = order.indexOf(a as (typeof DEFAULT_VISIBLE_TRACKS)[number])
+      const ib = order.indexOf(b as (typeof DEFAULT_VISIBLE_TRACKS)[number])
+      if (ia >= 0 && ib >= 0) return ia - ib
+      if (ia >= 0) return -1
+      if (ib >= 0) return 1
+      return a - b
+    })
+  }, [baseTracks, extraTracks, file, showPresentation])
 
   const allClips = useMemo(() => {
     const items: Array<{ clip: SkillClip; ref: ClipRef }> = []
@@ -122,13 +129,14 @@ export function TimelineEditor({
 
   const clipsByTrack = useMemo(() => {
     const map = new Map<number, Array<{ clip: SkillClip; ref: ClipRef }>>()
-    for (const g of groups) for (const t of g.tracks) map.set(t, [])
+    for (const t of tracks) map.set(t, [])
     for (const item of allClips) {
       const list = map.get(item.clip.Track)
       if (list) list.push(item)
+      else map.set(item.clip.Track, [item])
     }
     return map
-  }, [allClips, groups])
+  }, [allClips, tracks])
 
   const ticks = useMemo(() => {
     const list: number[] = []
@@ -184,7 +192,6 @@ export function TimelineEditor({
     const el = scrollerRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
-      // Ctrl/Meta + 滚轮：缩放；Shift + 滚轮：左右；普通滚轮：上下
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
         const factor = e.deltaY > 0 ? 0.88 : 1.14
@@ -198,7 +205,6 @@ export function TimelineEditor({
         el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
         return
       }
-      // 交给原生上下滚动；若浏览器把触控板横滑映射到 deltaX，顺带处理
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         e.preventDefault()
         el.scrollLeft += e.deltaX
@@ -221,6 +227,26 @@ export function TimelineEditor({
     const left = clip.Time * pxPerSec - 80
     el.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }, [focusClipKey, file, pxPerSec])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const typing =
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      if (typing || !selected) return
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        onDeleteClip(selected)
+        onSelect(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected, onDeleteClip, onSelect])
 
   function startPan(e: ReactPointerEvent) {
     if (e.button !== 1 && !(e.button === 0 && e.altKey) && e.button !== 2) return
@@ -253,6 +279,20 @@ export function TimelineEditor({
     if (e.button === 1 || e.button === 2 || e.altKey) return
     onSelect(null)
     onSeek(timeFromX(e.clientX, e.currentTarget))
+  }
+
+  function onLaneDoubleClick(
+    e: React.MouseEvent<HTMLDivElement>,
+    trackId: number,
+  ) {
+    if ((e.target as HTMLElement).closest('.clip-block')) return
+    const t = timeFromX(e.clientX, e.currentTarget)
+    const meta = TRACK_META[trackId]
+    const side = meta?.side ?? 'logic'
+    const template =
+      CLIP_TEMPLATES.find((x) => x.clip.Track === trackId) ??
+      CLIP_TEMPLATES.find((x) => x.side === side)!
+    addFromTemplate(template, t, trackId)
   }
 
   function startDrag(ref: ClipRef, clip: SkillClip, e: ReactPointerEvent) {
@@ -299,6 +339,51 @@ export function TimelineEditor({
     window.addEventListener('pointerup', up)
   }
 
+  function addFromTemplate(
+    template: ClipTemplate,
+    atTime = time,
+    forceTrack?: number,
+  ) {
+    const clip: SkillClip = {
+      ...structuredClone(template.clip),
+      Time: snapValue(atTime),
+      Track: forceTrack ?? template.clip.Track,
+    } as SkillClip
+    onAddClip(template.side, clip)
+    setAddMenuOpen(false)
+  }
+
+  function addTrack(trackId: number) {
+    setExtraTracks((prev) =>
+      prev.includes(trackId) ? prev : [...prev, trackId],
+    )
+  }
+
+  const [hiddenTracks, setHiddenTracks] = useState<number[]>([])
+
+  function hideTrack(trackId: number) {
+    const clips = clipsByTrack.get(trackId) ?? []
+    if (clips.length > 0) {
+      if (
+        !window.confirm(
+          `隐藏轨道前清空其上的 ${clips.length} 个 Clip？`,
+        )
+      ) {
+        return
+      }
+      onClearTrack(trackId)
+    }
+    setHiddenTracks((h) => (h.includes(trackId) ? h : [...h, trackId]))
+    setExtraTracks((prev) => prev.filter((t) => t !== trackId))
+  }
+
+  const visibleTracks = tracks.filter((t) => !hiddenTracks.includes(t))
+  const hiddenAddable = ADDABLE_TRACKS.filter(
+    (t) =>
+      (showPresentation || t.side === 'logic') &&
+      (hiddenTracks.includes(t.id) || !visibleTracks.includes(t.id)),
+  )
+
   const selectedClip =
     selected &&
     (selected.side === 'logic'
@@ -319,6 +404,70 @@ export function TimelineEditor({
             {time.toFixed(3)}s / {duration.toFixed(2)}s
           </span>
         </div>
+
+        <div className="timeline-edit-actions">
+          <div className="add-clip-wrap">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setAddMenuOpen((v) => !v)}
+            >
+              + 添加 Clip
+            </button>
+            {addMenuOpen && (
+              <div className="add-clip-menu">
+                {CLIP_TEMPLATES.filter(
+                  (t) => showPresentation || t.side === 'logic',
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => addFromTemplate(t)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={!selected}
+            onClick={() => {
+              if (!selected) return
+              onDeleteClip(selected)
+              onSelect(null)
+            }}
+          >
+            删除 Clip
+          </button>
+          <select
+            className="track-add-select"
+            defaultValue=""
+            onChange={(e) => {
+              const id = Number(e.target.value)
+              if (!Number.isFinite(id)) return
+              setHiddenTracks((h) => h.filter((x) => x !== id))
+              addTrack(id)
+              e.target.value = ''
+            }}
+          >
+            <option value="" disabled>
+              + 添加轨道
+            </option>
+            {hiddenAddable.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label} (T{t.id})
+              </option>
+            ))}
+            {hiddenAddable.length === 0 && (
+              <option value="" disabled>
+                轨道已全部显示
+              </option>
+            )}
+          </select>
+        </div>
+
         <div className="timeline-zoombar">
           <span className="zoom-label">缩放</span>
           <button type="button" onClick={() => zoomBy(0.8)}>
@@ -342,7 +491,27 @@ export function TimelineEditor({
           </button>
         </div>
         <span className="timeline-hint-inline">
-          滚轮上下 · Shift+滚轮左右 · Ctrl+滚轮缩放 · 拖块改时
+          滚轮上下 · Shift+左右 · Ctrl+缩放 · 双击轨道空白添加 · Delete 删除
+        </span>
+      </div>
+
+      <div className="phase-legend">
+        <span>阶段轨颜色</span>
+        <span>
+          <i style={{ background: '#5ad1e8' }} />
+          前摇
+        </span>
+        <span>
+          <i style={{ background: '#f0a66e' }} />
+          判定
+        </span>
+        <span>
+          <i style={{ background: '#8fd14f' }} />
+          后摇
+        </span>
+        <span>
+          <i style={{ background: '#8b98ab' }} />
+          结束
         </span>
       </div>
 
@@ -352,6 +521,7 @@ export function TimelineEditor({
         style={{ overflow: 'auto', flex: 1 }}
         onPointerDown={startPan}
         onContextMenu={(e) => e.preventDefault()}
+        onClick={() => setAddMenuOpen(false)}
       >
         <div style={{ minWidth: width }}>
           <div className="ruler" style={{ width }}>
@@ -367,95 +537,90 @@ export function TimelineEditor({
             <div className="playhead" style={{ left: time * pxPerSec }} />
           </div>
 
-          {groups.map((group) => {
-            const isCollapsed = !!collapsed[group.id]
-            const tracks = group.tracks
+          {visibleTracks.map((trackId) => {
+            const meta = TRACK_META[trackId] ?? {
+              id: trackId,
+              label: `T${trackId}`,
+              side: 'logic' as const,
+              color: '#66758a',
+            }
+            const clips = clipsByTrack.get(trackId) ?? []
+            const lanes = packLanes(clips)
+            const laneHeight = Math.max(36, 10 + lanes.maxLane * 28)
             return (
-              <div className="track-group" key={group.id}>
-                <button
-                  type="button"
-                  className="track-group-head"
-                  onClick={() =>
-                    setCollapsed((c) => ({ ...c, [group.id]: !c[group.id] }))
-                  }
+              <div
+                className="track-row"
+                key={trackId}
+                style={{ minHeight: laneHeight }}
+              >
+                <div className="track-label">
+                  <span
+                    className="track-swatch"
+                    style={{ background: meta.color }}
+                  />
+                  <span className="track-label-text">{meta.label}</span>
+                  <button
+                    type="button"
+                    className="ghost track-remove-btn"
+                    title="删除/隐藏轨道"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      hideTrack(trackId)
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div
+                  className="track-lane"
+                  style={{ width, height: laneHeight }}
+                  onPointerDown={onLanePointerDown}
+                  onDoubleClick={(e) => onLaneDoubleClick(e, trackId)}
                 >
-                  <span>{isCollapsed ? '▸' : '▾'}</span>
-                  <strong>{group.label}</strong>
-                </button>
-                {!isCollapsed &&
-                  tracks.map((trackId) => {
-                    const meta = TRACK_META[trackId]
-                    if (!meta) return null
-                    const clips = clipsByTrack.get(trackId) ?? []
-                    const lanes = packLanes(clips)
-                    const laneHeight = Math.max(36, 10 + lanes.maxLane * 28)
+                  {clips.map(({ clip, ref }) => {
+                    const color = clipBlockColor(clip, ref.side)
+                    const left = clip.Time * pxPerSec
+                    const w = Math.max(
+                      (clipEnd(clip) - clip.Time) * pxPerSec,
+                      MIN_WIDTH,
+                    )
+                    const isSelected =
+                      selected?.side === ref.side &&
+                      selected.index === ref.index
+                    const laneIndex = lanes.laneOf.get(refKey(ref)) ?? 0
                     return (
                       <div
-                        className="track-row"
-                        key={trackId}
-                        style={{ minHeight: laneHeight }}
+                        key={refKey(ref)}
+                        className={`clip-block${isSelected ? ' selected' : ''}`}
+                        style={{
+                          left,
+                          width: w,
+                          top: 6 + laneIndex * 28,
+                          background: `color-mix(in srgb, ${color} 52%, #12171f)`,
+                          borderColor: color,
+                          zIndex: isSelected ? 8 : 1 + laneIndex,
+                        }}
+                        title={`${clipKindHint(clip, ref.side)} · ${clip.Key}\n${clip.Time.toFixed(3)}s · 时长 ${clip.Duration}s`}
+                        onPointerDown={(e) => startDrag(ref, clip, e)}
                       >
-                        <div className="track-label">
-                          <span
-                            className="track-swatch"
-                            style={{ background: meta.color }}
-                          />
-                          {meta.label}
-                        </div>
-                        <div
-                          className="track-lane"
-                          style={{ width, height: laneHeight }}
-                          onPointerDown={onLanePointerDown}
-                        >
-                          {clips.map(({ clip, ref }) => {
-                            const left = clip.Time * pxPerSec
-                            const w = Math.max(
-                              (clipEnd(clip) - clip.Time) * pxPerSec,
-                              MIN_WIDTH,
-                            )
-                            const isSelected =
-                              selected?.side === ref.side &&
-                              selected.index === ref.index
-                            const laneIndex =
-                              lanes.laneOf.get(refKey(ref)) ?? 0
-                            return (
-                              <div
-                                key={refKey(ref)}
-                                className={`clip-block${isSelected ? ' selected' : ''}`}
-                                style={{
-                                  left,
-                                  width: w,
-                                  top: 6 + laneIndex * 28,
-                                  background: `color-mix(in srgb, ${meta.color} 48%, #12171f)`,
-                                  borderColor: meta.color,
-                                  zIndex: isSelected ? 8 : 1 + laneIndex,
-                                }}
-                                title={`${clip.Key}\n${clip.Time.toFixed(3)}s · 时长 ${clip.Duration}s`}
-                                onPointerDown={(e) => startDrag(ref, clip, e)}
-                              >
-                                <span className="clip-label">
-                                  {clip.Key || `T${clip.Track}`}
-                                </span>
-                                <span className="clip-time-tag">
-                                  {clip.Time.toFixed(2)}
-                                </span>
-                                <span
-                                  className="clip-resize"
-                                  onPointerDown={(e) =>
-                                    startResize(ref, clip, e)
-                                  }
-                                />
-                              </div>
-                            )
-                          })}
-                          <div
-                            className="playhead"
-                            style={{ left: time * pxPerSec }}
-                          />
-                        </div>
+                        <span className="clip-label">
+                          {clip.Key || `T${clip.Track}`}
+                        </span>
+                        <span className="clip-time-tag">
+                          {clip.Time.toFixed(2)}
+                        </span>
+                        <span
+                          className="clip-resize"
+                          onPointerDown={(e) => startResize(ref, clip, e)}
+                        />
                       </div>
                     )
                   })}
+                  <div
+                    className="playhead"
+                    style={{ left: time * pxPerSec }}
+                  />
+                </div>
               </div>
             )
           })}
@@ -465,10 +630,23 @@ export function TimelineEditor({
       {selectedClip && selected && (
         <div className="timeline-selection-bar">
           <span>
-            选中 · {selectedClip.Key || 'Clip'} · {selectedClip.Time.toFixed(3)}s
-            → {(selectedClip.Time + (selectedClip.Duration || 0)).toFixed(3)}s ·
-            时长 {selectedClip.Duration}s · Track {selectedClip.Track}
+            选中 · {clipKindHint(selectedClip, selected.side)} ·{' '}
+            {selectedClip.Key || 'Clip'} · {selectedClip.Time.toFixed(3)}s →{' '}
+            {(
+              selectedClip.Time + (selectedClip.Duration || 0)
+            ).toFixed(3)}
+            s · Track {selectedClip.Track}
           </span>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              onDeleteClip(selected)
+              onSelect(null)
+            }}
+          >
+            删除
+          </button>
         </div>
       )}
 
@@ -480,11 +658,13 @@ export function TimelineEditor({
             .map(({ clip, ref }) => {
               const active =
                 selected?.side === ref.side && selected.index === ref.index
+              const color = clipBlockColor(clip, ref.side)
               return (
                 <button
                   key={refKey(ref)}
                   type="button"
                   className={`clip-chip${active ? ' active' : ''}`}
+                  style={{ borderColor: color }}
                   onClick={() => {
                     onSelect(ref)
                     onSeek(clip.Time)

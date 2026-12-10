@@ -164,6 +164,86 @@ export default function App() {
     })
   }
 
+  function addClip(side: ClipRef['side'], clip: SkillClip) {
+    let newIndex = 0
+    commitDraft((prev) => {
+      if (side === 'logic') {
+        newIndex = prev.Logic.Clips.length
+        return {
+          ...prev,
+          Logic: { ...prev.Logic, Clips: [...prev.Logic.Clips, clip] },
+        }
+      }
+      const existing = [...(prev.Presentation?.Clips ?? [])]
+      newIndex = existing.length
+      existing.push(clip)
+      return {
+        ...prev,
+        Presentation: {
+          SkillId: prev.Presentation?.SkillId ?? prev.Logic.SkillId,
+          Clips: existing,
+          CastVfxModule: prev.Presentation?.CastVfxModule,
+          HitImpactModule: prev.Presentation?.HitImpactModule,
+          DefaultAnimKey: prev.Presentation?.DefaultAnimKey,
+          SuppressCastBurst: prev.Presentation?.SuppressCastBurst,
+        },
+      }
+    })
+    setSelectedClip({ side, index: newIndex })
+  }
+
+  function deleteClip(ref: ClipRef) {
+    commitDraft((prev) => {
+      if (ref.side === 'logic') {
+        return {
+          ...prev,
+          Logic: {
+            ...prev.Logic,
+            Clips: prev.Logic.Clips.filter((_, i) => i !== ref.index),
+          },
+        }
+      }
+      return {
+        ...prev,
+        Presentation: {
+          ...prev.Presentation,
+          SkillId: prev.Presentation?.SkillId ?? prev.Logic.SkillId,
+          Clips: (prev.Presentation?.Clips ?? []).filter(
+            (_, i) => i !== ref.index,
+          ),
+        },
+      }
+    })
+    setSelectedClip(null)
+  }
+
+  function clearTrack(trackId: number) {
+    commitDraft((prev) => {
+      const metaSide =
+        trackId <= 4 ? ('presentation' as const) : ('logic' as const)
+      if (metaSide === 'logic') {
+        return {
+          ...prev,
+          Logic: {
+            ...prev.Logic,
+            Clips: prev.Logic.Clips.filter((c) => c.Track !== trackId),
+          },
+        }
+      }
+      return {
+        ...prev,
+        Presentation: {
+          ...prev.Presentation,
+          SkillId: prev.Presentation?.SkillId ?? prev.Logic.SkillId,
+          Clips: (prev.Presentation?.Clips ?? []).filter(
+            (c) => c.Track !== trackId,
+          ),
+        },
+      }
+    })
+    setSelectedClip(null)
+  }
+
   function undo() {
     if (!draft) return
     const prev = historyRef.current.undo(draft)
@@ -236,6 +316,7 @@ export default function App() {
         e.preventDefault()
         setPlaying((p) => !p)
       }
+      // Delete Clip 由 TimelineEditor 处理，避免重复
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -406,6 +487,9 @@ export default function App() {
                 onResizeClip={(ref, nextDuration) =>
                   patchClip(ref, { Duration: nextDuration })
                 }
+                onAddClip={addClip}
+                onDeleteClip={deleteClip}
+                onClearTrack={clearTrack}
                 focusClipKey={
                   selectedClip
                     ? `${selectedClip.side}:${selectedClip.index}`
