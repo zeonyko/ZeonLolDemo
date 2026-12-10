@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ClipInspector } from './components/ClipInspector'
 import { EventLog } from './components/EventLog'
-import { NodeCanvas } from './components/NodeCanvas'
-import { NodeInspector } from './components/NodeInspector'
 import { Preview2D } from './components/Preview2D'
 import { SkillLibrary } from './components/SkillLibrary'
+import { SkillSettings } from './components/SkillSettings'
 import { Splitter } from './components/SplitPane'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
 import {
   loadEditorLayout,
-  loadNodePositions,
   saveEditorLayout,
-  saveNodePositions,
   type EditorLayoutState,
-  type NodePositions,
 } from './lib/editorLayout'
 import { SkillHistory } from './lib/history'
-import { buildFlowGraph, type FlowNode } from './lib/pipeline'
 import { buildPlayback, eventsUpTo } from './sim/playback'
 import {
   buildSandboxModel,
@@ -41,14 +37,12 @@ export default function App() {
   )
   const [draft, setDraft] = useState<SkillConfigFile | null>(null)
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>('target')
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [library, setLibrary] = useState(() => loadLibraryState(catalog))
   const [layout, setLayout] = useState<EditorLayoutState>(() =>
     loadEditorLayout(),
   )
-  const [positions, setPositions] = useState<NodePositions>({})
   const [debugTab, setDebugTab] = useState<'preview' | 'events' | 'info'>(
     'preview',
   )
@@ -79,21 +73,13 @@ export default function App() {
       return
     }
     historyRef.current.clear()
-    const next = cloneSkill(source.file)
-    setDraft(next)
-    setPositions(loadNodePositions(source.id))
-    setSelectedNodeId('target')
+    setDraft(cloneSkill(source.file))
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
     bumpHistory((n) => n + 1)
   }, [source])
-
-  useEffect(() => {
-    if (!source) return
-    saveNodePositions(source.id, positions)
-  }, [positions, source])
 
   const playbackModel = useMemo(
     () => (draft ? buildPlayback(draft) : null),
@@ -117,13 +103,6 @@ export default function App() {
     () => (playbackModel ? eventsUpTo(playbackModel, time) : []),
     [playbackModel, time],
   )
-
-  const flow = useMemo(
-    () => (draft ? buildFlowGraph(draft) : { nodes: [], edges: [] }),
-    [draft],
-  )
-  const selectedNode =
-    flow.nodes.find((n) => n.id === selectedNodeId) ?? null
 
   useEffect(() => {
     if (!playing || !sandboxModel) {
@@ -186,10 +165,6 @@ export default function App() {
     })
   }
 
-  function setDraftTracked(next: SkillConfigFile) {
-    commitDraft(() => next)
-  }
-
   function undo() {
     if (!draft) return
     const prev = historyRef.current.undo(draft)
@@ -223,48 +198,12 @@ export default function App() {
   function resetFromSource() {
     if (!source) return
     historyRef.current.clear()
-    const next = cloneSkill(source.file)
-    setDraft(next)
-    setSelectedNodeId('target')
+    setDraft(cloneSkill(source.file))
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
     bumpHistory((n) => n + 1)
-  }
-
-  function selectFlowNode(node: FlowNode | null) {
-    setSelectedNodeId(node?.id ?? null)
-    if (node?.clipRef) {
-      setSelectedClip(node.clipRef)
-      if (node.time != null) {
-        setPlaying(false)
-        setTime(node.time)
-      }
-    }
-  }
-
-  function selectClip(ref: ClipRef | null) {
-    setSelectedClip(ref)
-    if (!ref || !draft) {
-      if (!ref) setSelectedNodeId(null)
-      return
-    }
-    if (ref.side === 'presentation') {
-      patchLayout({ showPresentation: true })
-    }
-    const match = flow.nodes.find(
-      (n) =>
-        n.clipRef?.side === ref.side && n.clipRef.index === ref.index,
-    )
-    if (match) {
-      setSelectedNodeId(match.id)
-    } else if (ref.side === 'presentation') {
-      setSelectedNodeId(`presentation:${ref.index}`)
-    } else {
-      // 逻辑轨 Clip 未必对应独立效果节点，仍交给检查器显示 Clip 属性
-      setSelectedNodeId(null)
-    }
   }
 
   useEffect(() => {
@@ -295,8 +234,8 @@ export default function App() {
         exportJson()
       }
       if (e.code === 'Space' && !typing) {
-        // Space also used for canvas pan — only toggle play when not in canvas with space held for pan
-        // handled separately; leave play to toolbar / explicit Space when not panning is complex
+        e.preventDefault()
+        setPlaying((p) => !p)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -324,15 +263,15 @@ export default function App() {
   const debugH = layout.debugCollapsed
     ? 32
     : layout.debugMaximized
-      ? Math.max(320, layout.debugHeight + layout.timelineHeight)
+      ? Math.max(360, layout.debugHeight + 280)
       : layout.debugHeight
-  const timelineH = layout.debugMaximized ? 0 : layout.timelineHeight
 
   return (
-    <div className="ide">
+    <div className="ide timeline-driven">
       <header className="ide-toolbar">
         <div className="brand">
           <strong>技能实验室</strong>
+          <span className="pill">Timeline 驱动</span>
           <span className="ide-skill-name">{draft.Logic.Name}</span>
           <span className="pill">{source.fileName}</span>
         </div>
@@ -355,7 +294,7 @@ export default function App() {
             重置
           </button>
           <button type="button" className="primary" onClick={exportJson}>
-            导出 / 保存
+            导出
           </button>
           <label className="toolbar-check">
             <input
@@ -370,7 +309,6 @@ export default function App() {
             onChange={(e) =>
               patchLayout({ snapStep: Number(e.target.value) })
             }
-            title="吸附精度"
           >
             <option value={0.01}>0.01s</option>
             <option value={0.05}>0.05s</option>
@@ -437,41 +375,21 @@ export default function App() {
 
         <div className="ide-center">
           {!layout.debugMaximized && (
-            <div className="ide-canvas-wrap">
-              <NodeCanvas
-                file={draft}
-                skillId={draft.Logic.SkillId}
-                selectedId={selectedNodeId}
-                positions={positions}
-                onPositionsChange={setPositions}
-                onSelect={selectFlowNode}
-                onChange={setDraftTracked}
-                playingTime={time}
-                playing={playing}
-              />
-            </div>
-          )}
-
-          {!layout.debugMaximized && (
-            <Splitter
-              axis="y"
-              title="调整画布 / 时间轴高度"
-              onDrag={(dy) => {
-                patchLayout({
-                  timelineHeight: Math.min(
-                    480,
-                    Math.max(180, layout.timelineHeight - dy),
-                  ),
-                })
-              }}
+            <SkillSettings
+              file={draft}
+              collapsed={layout.settingsCollapsed}
+              onToggle={() =>
+                patchLayout({ settingsCollapsed: !layout.settingsCollapsed })
+              }
+              onPatchLogic={patchLogic}
             />
           )}
 
           {!layout.debugMaximized && (
-            <div className="ide-timeline" style={{ height: timelineH }}>
+            <div className="ide-timeline-main">
               <div className="ide-panel-head">
-                <span>时间轴编辑器</span>
-                <span className="pill">高度可调 · 多轨道分组</span>
+                <span>技能时间轴 · 核心编辑区</span>
+                <span className="pill">多轨道并行 · Clip 驱动</span>
               </div>
               <TimelineEditor
                 file={draft}
@@ -493,7 +411,7 @@ export default function App() {
                   setPlaying(false)
                   setTime(t)
                 }}
-                onSelect={selectClip}
+                onSelect={setSelectedClip}
                 onMoveClip={(ref, nextTime) =>
                   patchClip(ref, { Time: nextTime })
                 }
@@ -562,12 +480,6 @@ export default function App() {
                       debugCollapsed: false,
                     })
                   }
-                  onDoubleClick={() =>
-                    patchLayout({
-                      debugMaximized: !layout.debugMaximized,
-                      debugCollapsed: false,
-                    })
-                  }
                 >
                   {layout.debugMaximized ? '还原' : '最大化'}
                 </button>
@@ -604,19 +516,19 @@ export default function App() {
                 )}
                 {debugTab === 'info' && (
                   <div className="debug-info">
+                    <div>架构 · Timeline 驱动（无节点画布）</div>
                     <div>技能 ID · {draft.Logic.SkillId}</div>
-                    <div>节点数 · {flow.nodes.length}</div>
                     <div>逻辑 Clip · {draft.Logic.Clips.length}</div>
                     <div>
-                      选中节点 · {selectedNode?.id ?? '无'}
+                      表现 Clip · {draft.Presentation?.Clips?.length ?? 0}
                     </div>
                     <div>
-                      选中 Clip ·{' '}
+                      选中 ·{' '}
                       {selectedClip
                         ? `${selectedClip.side}:${selectedClip.index}`
                         : '无'}
                     </div>
-                    <div>视图坐标已与技能 JSON 分离（localStorage）</div>
+                    <div>JSON Schema 保持兼容，仅 UI 重组</div>
                   </div>
                 )}
               </div>
@@ -632,19 +544,18 @@ export default function App() {
             patchLayout({
               inspectorWidth: Math.min(
                 480,
-                Math.max(240, layout.inspectorWidth - dx),
+                Math.max(260, layout.inspectorWidth - dx),
               ),
             })
           }}
         />
 
         <aside style={{ width: inspectorW }} className="ide-inspector">
-          <NodeInspector
+          <ClipInspector
             file={draft}
-            node={selectedNode}
-            selectedClip={selectedClip}
-            onPatchLogic={patchLogic}
+            selected={selectedClip}
             onPatchClip={patchClip}
+            onPatchLogic={patchLogic}
             collapsed={layout.inspectorCollapsed}
             onToggleCollapse={() =>
               patchLayout({

@@ -41,19 +41,19 @@ interface TrackGroup {
   tracks: number[]
 }
 
+/** 视觉分组：映射现有 Track，不改 JSON 语义 */
 const LOGIC_GROUPS: TrackGroup[] = [
-  { id: 'phase', label: '阶段 Phase', tracks: [10] },
-  { id: 'movement', label: '位移 Movement', tracks: [12] },
-  { id: 'cancel', label: '可取消 Cancel', tracks: [13] },
-  { id: 'input', label: '可接招 Input', tracks: [14] },
+  { id: 'phase', label: 'Phase · 阶段 / Hit', tracks: [10] },
+  { id: 'movement', label: 'Movement · 位移', tracks: [12] },
+  { id: 'state', label: 'State · 可取消 / 可接招', tracks: [13, 14] },
 ]
 
 const PRESENTATION_GROUPS: TrackGroup[] = [
-  { id: 'anim', label: '动画 Animation', tracks: [0] },
-  { id: 'audio', label: '音频 Audio', tracks: [1] },
-  { id: 'vfx', label: '特效 VFX', tracks: [2] },
-  { id: 'cam', label: '镜头 Camera', tracks: [3] },
-  { id: 'hitstop', label: '顿帧 HitStop', tracks: [4] },
+  { id: 'anim', label: 'Animation · 动画', tracks: [0] },
+  { id: 'vfx', label: 'VFX · 特效', tracks: [2] },
+  { id: 'audio', label: 'Audio · 音频', tracks: [1] },
+  { id: 'cam', label: 'Camera · 镜头', tracks: [3] },
+  { id: 'hitstop', label: 'HitStop · 顿帧', tracks: [4] },
 ]
 
 function refKey(ref: ClipRef): string {

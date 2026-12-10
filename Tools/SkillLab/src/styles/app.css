@@ -1806,3 +1806,92 @@ button:disabled {
   flex: 1;
   min-height: 0;
 }
+
+/* ========== Timeline-driven workspace ========== */
+.timeline-driven .ide-center {
+  display: flex;
+  flex-direction: column;
+}
+
+.skill-settings {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
+}
+
+.skill-settings-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.skill-settings-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.skill-settings-chevron {
+  margin-left: auto;
+  color: var(--text-faint);
+}
+
+.skill-settings-body {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+
+.settings-block {
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.settings-block h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.ide-timeline-main {
+  flex: 1 1 auto;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+
+.ide-timeline-main .timeline-shell {
+  flex: 1;
+  min-height: 0;
+}
+
+.ide-timeline-main .ruler {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+}
+
+.inspector-dock-head > button.ghost {
+  align-self: flex-start;
+  flex: 0 0 auto;
+  height: auto;
+  writing-mode: horizontal-tb;
+}
+
+@media (max-width: 1200px) {
+  .skill-settings-body {
+    grid-template-columns: 1fr;
+  }
+}
