@@ -1,18 +1,17 @@
 import { useMemo, useState } from 'react'
 import { buffName } from '../data/buffs'
 import {
-  activeChainStep,
-  buildLogicChain,
+  activeSemanticNode,
+  buildSemanticChain,
   summarizeSkill,
-  type ChainStep,
+  type SemanticNode,
 } from '../lib/chain'
-import type { SkillClip, SkillConfigFile } from '../types/skill'
+import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
 import {
   SKILL_TYPE_LABELS,
   TARGET_TYPE_LABELS,
   TRACK_META,
 } from '../types/skill'
-import type { ClipRef } from './TimelineEditor'
 import { SkillChain } from './SkillChain'
 
 type Tab = 'overview' | 'header' | 'clip'
@@ -20,27 +19,31 @@ type Tab = 'overview' | 'header' | 'clip'
 interface Props {
   file: SkillConfigFile
   selected: ClipRef | null
+  selectedNodeId: string | null
   time: number
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
   onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
-  onSelectStep: (step: ChainStep) => void
+  onSelectNode: (node: SemanticNode) => void
   onClearSelection: () => void
 }
 
 export function Inspector({
   file,
   selected,
+  selectedNodeId,
   time,
   onPatchLogic,
   onPatchClip,
-  onSelectStep,
+  onSelectNode,
   onClearSelection,
 }: Props) {
   const [tab, setTab] = useState<Tab>('overview')
   const logic = file.Logic
-  const steps = useMemo(() => buildLogicChain(file), [file])
+  const nodes = useMemo(() => buildSemanticChain(file), [file])
   const summary = useMemo(() => summarizeSkill(file), [file])
-  const active = useMemo(() => activeChainStep(steps, time), [steps, time])
+  const active = useMemo(() => activeSemanticNode(nodes, time), [nodes, time])
+  const selectedNode =
+    nodes.find((n) => n.id === selectedNodeId) ?? null
 
   const clip =
     selected == null
@@ -48,15 +51,6 @@ export function Inspector({
       : selected.side === 'logic'
         ? logic.Clips[selected.index]
         : file.Presentation?.Clips?.[selected.index]
-
-  const selectedStepId =
-    selected?.side === 'logic'
-      ? steps.find((s) => s.ref.index === selected.index)?.id ?? null
-      : null
-
-  function goTab(next: Tab) {
-    setTab(next)
-  }
 
   return (
     <aside className="panel inspector">
@@ -73,10 +67,10 @@ export function Inspector({
           <span className="badge accent">{summary.resolveMode}</span>
           {summary.hasMotion && <span className="badge">含位移</span>}
           {summary.hitCount > 0 && (
-            <span className="badge">命中段 {summary.hitCount}</span>
+            <span className="badge">碰撞 {summary.hitCount}</span>
           )}
           {summary.projectileCount > 0 && (
-            <span className="badge">弹道 {summary.projectileCount}</span>
+            <span className="badge">子弹 {summary.projectileCount}</span>
           )}
         </div>
         <div className="kv compact">
@@ -92,43 +86,54 @@ export function Inspector({
         <button
           type="button"
           className={tab === 'overview' ? 'active' : ''}
-          onClick={() => goTab('overview')}
+          onClick={() => setTab('overview')}
         >
-          链路总览
+          链路详情
         </button>
         <button
           type="button"
           className={tab === 'header' ? 'active' : ''}
-          onClick={() => goTab('header')}
+          onClick={() => setTab('header')}
         >
           技能头
         </button>
         <button
           type="button"
           className={tab === 'clip' ? 'active' : ''}
-          onClick={() => goTab('clip')}
+          onClick={() => setTab('clip')}
         >
-          Clip 详情
+          Clip
         </button>
       </div>
 
       <div className="panel-body">
         {tab === 'overview' && (
           <section className="inspector-section">
-            <h3>施法链路</h3>
+            <h3>语义链路</h3>
             <p className="hint">
-              点击步骤可跳到时间轴对应 Clip；播放时当前步骤会高亮。
+              目标选择 → 施法 → 碰撞 / 子弹 → 效果。上方横条与此处同步；点击可跳转时间轴。
             </p>
             <SkillChain
-              steps={steps}
+              nodes={nodes}
               time={time}
               activeId={active?.id ?? null}
-              selectedId={selectedStepId}
-              onSelect={(step) => {
-                onSelectStep(step)
-                setTab('clip')
+              selectedId={selectedNodeId}
+              onSelect={(node) => {
+                onSelectNode(node)
+                setTab(node.refs.length ? 'clip' : 'header')
               }}
+              layout="vertical"
             />
+            {selectedNode && (
+              <>
+                <h3 style={{ marginTop: 16 }}>{selectedNode.title} · 明细</h3>
+                <ul className="detail-list">
+                  {selectedNode.details.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </>
+            )}
             {summary.buffIds.length > 0 && (
               <>
                 <h3 style={{ marginTop: 16 }}>涉及 Buff</h3>
@@ -173,7 +178,7 @@ export function Inspector({
               </div>
             </div>
 
-            <h3>施法</h3>
+            <h3>施法 / 目标</h3>
             <div className="field-grid">
               <div className="field">
                 <label>类型</label>
@@ -247,10 +252,6 @@ export function Inspector({
                   }
                 />
               </div>
-            </div>
-
-            <h3>规则</h3>
-            <div className="field-grid">
               <div className="field">
                 <label>眩晕可放</label>
                 <select
@@ -280,20 +281,6 @@ export function Inspector({
                 </select>
               </div>
             </div>
-
-            <h3>由时间轴推导</h3>
-            <div className="kv">
-              <span>Resolve</span>
-              <b>{summary.resolveMode}</b>
-            </div>
-            <div className="kv">
-              <span>Logic Clips</span>
-              <b>{logic.Clips.length}</b>
-            </div>
-            <div className="kv">
-              <span>Presentation Clips</span>
-              <b>{file.Presentation?.Clips?.length ?? 0}</b>
-            </div>
           </section>
         )}
 
@@ -302,14 +289,18 @@ export function Inspector({
             <div className="row-between">
               <h3>选中 Clip</h3>
               {selected && (
-                <button type="button" className="ghost" onClick={onClearSelection}>
-                  清除选中
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={onClearSelection}
+                >
+                  清除
                 </button>
               )}
             </div>
             {!clip || !selected ? (
               <div className="empty" style={{ padding: 0 }}>
-                点链路步骤或时间轴 Clip 查看详情。技能头与整条链路仍在「链路总览 / 技能头」。
+                点上方语义节点或时间轴 Clip。链路结构在「链路详情」。
               </div>
             ) : (
               <div className="field-grid">
@@ -370,12 +361,10 @@ export function Inspector({
                   <div className="field full">
                     <label>Motion</label>
                     <div className="kv">
-                      <span>类型</span>
-                      <b>{clip.Motion.MotionType}</b>
-                    </div>
-                    <div className="kv">
-                      <span>距离</span>
-                      <b>{clip.Motion.Distance}</b>
+                      <span>类型 / 距离</span>
+                      <b>
+                        {clip.Motion.MotionType} / {clip.Motion.Distance}
+                      </b>
                     </div>
                   </div>
                 )}
@@ -383,20 +372,16 @@ export function Inspector({
                   <div className="field full">
                     <label>Hit 载荷</label>
                     <div className="kv">
-                      <span>形状</span>
+                      <span>碰撞形状</span>
                       <b>{clip.Hit.ShapeHits?.length ?? 0}</b>
                     </div>
                     <div className="kv">
-                      <span>弹道</span>
+                      <span>子弹</span>
                       <b>{clip.Hit.ProjectileSpawns?.length ?? 0}</b>
                     </div>
                     <div className="kv">
                       <span>区域</span>
                       <b>{clip.Hit.AreaSpawns?.length ?? 0}</b>
-                    </div>
-                    <div className="kv">
-                      <span>AttackType</span>
-                      <b>{clip.Hit.AttackType || '—'}</b>
                     </div>
                     {(clip.Hit.ShapeHits ?? []).map((shape, i) => (
                       <div className="hit-card" key={i}>
@@ -408,7 +393,10 @@ export function Inspector({
                           </b>
                         </div>
                         {(shape.Effect?.TargetBuffs ?? []).map((b) => (
-                          <div className="kv" key={`${b.BuffId}-${b.OverrideDuration}`}>
+                          <div
+                            className="kv"
+                            key={`${b.BuffId}-${b.OverrideDuration}`}
+                          >
                             <span>→ {buffName(b.BuffId)}</span>
                             <b>{b.OverrideDuration || '默认'}s</b>
                           </div>

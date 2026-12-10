@@ -2,12 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventLog } from './components/EventLog'
 import { Inspector } from './components/Inspector'
 import { Preview2D } from './components/Preview2D'
+import { SkillChain } from './components/SkillChain'
 import { SkillLibrary } from './components/SkillLibrary'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
-import type { ChainStep } from './lib/chain'
-import { eventsUpTo, buildPlayback } from './sim/playback'
+import {
+  activeSemanticNode,
+  buildSemanticChain,
+  type SemanticNode,
+} from './lib/chain'
+import { buildPlayback, eventsUpTo } from './sim/playback'
 import {
   buildSandboxModel,
   defaultSandboxUnits,
@@ -30,6 +35,7 @@ export default function App() {
   )
   const [draft, setDraft] = useState<SkillConfigFile | null>(null)
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [showPresentation, setShowPresentation] = useState(false)
@@ -56,10 +62,20 @@ export default function App() {
     }
     setDraft(cloneSkill(source.file))
     setSelectedClip(null)
+    setSelectedNodeId(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
   }, [source])
+
+  const semanticNodes = useMemo(
+    () => (draft ? buildSemanticChain(draft) : []),
+    [draft],
+  )
+  const activeNode = useMemo(
+    () => activeSemanticNode(semanticNodes, time),
+    [semanticNodes, time],
+  )
 
   const playbackModel = useMemo(
     () => (draft ? buildPlayback(draft) : null),
@@ -155,15 +171,18 @@ export default function App() {
     if (!source) return
     setDraft(cloneSkill(source.file))
     setSelectedClip(null)
+    setSelectedNodeId(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
   }
 
-  function onSelectStep(step: ChainStep) {
-    setSelectedClip(step.ref)
+  function onSelectNode(node: SemanticNode) {
+    setSelectedNodeId(node.id)
     setPlaying(false)
-    setTime(step.time)
+    if (node.time != null) setTime(node.time)
+    if (node.refs[0]) setSelectedClip(node.refs[0])
+    else setSelectedClip(null)
   }
 
   if (!draft || !playbackModel || !sandboxModel || !frame || !source) {
@@ -218,11 +237,24 @@ export default function App() {
 
         <div className="panel timeline-panel">
           <div className="panel-title">
-            <span>时间轴</span>
+            <span>技能链路 · 时间轴</span>
             <span className="pill">
               {showPresentation ? 'Logic + Presentation' : 'Logic only'}
             </span>
           </div>
+
+          <div className="pipeline-strip">
+            <div className="pipeline-label">语义链路</div>
+            <SkillChain
+              nodes={semanticNodes}
+              time={time}
+              activeId={activeNode?.id ?? null}
+              selectedId={selectedNodeId}
+              onSelect={onSelectNode}
+              layout="horizontal"
+            />
+          </div>
+
           <div className="timeline-toolbar">
             <button
               type="button"
@@ -259,6 +291,7 @@ export default function App() {
               style={{ flex: 1 }}
             />
           </div>
+
           <TimelineEditor
             file={draft}
             time={time}
@@ -268,7 +301,16 @@ export default function App() {
               setPlaying(false)
               setTime(t)
             }}
-            onSelect={setSelectedClip}
+            onSelect={(ref) => {
+              setSelectedClip(ref)
+              if (!ref) return
+              const match = semanticNodes.find((n) =>
+                n.refs.some(
+                  (r) => r.side === ref.side && r.index === ref.index,
+                ),
+              )
+              setSelectedNodeId(match?.id ?? null)
+            }}
             onMoveClip={(ref, nextTime) => patchClip(ref, { Time: nextTime })}
             onResizeClip={(ref, nextDuration) =>
               patchClip(ref, { Duration: nextDuration })
@@ -279,11 +321,15 @@ export default function App() {
         <Inspector
           file={draft}
           selected={selectedClip}
+          selectedNodeId={selectedNodeId}
           time={time}
           onPatchLogic={patchLogic}
           onPatchClip={patchClip}
-          onSelectStep={onSelectStep}
-          onClearSelection={() => setSelectedClip(null)}
+          onSelectNode={onSelectNode}
+          onClearSelection={() => {
+            setSelectedClip(null)
+            setSelectedNodeId(null)
+          }}
         />
 
         <div className="preview-panel">

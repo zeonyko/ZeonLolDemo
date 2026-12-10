@@ -1,9 +1,9 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
 } from 'react'
 import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
 import {
@@ -27,8 +27,10 @@ interface Props {
   onResizeClip: (ref: ClipRef, nextDuration: number) => void
 }
 
-const MIN_WIDTH = 20
+const MIN_WIDTH = 24
 const SNAP = 0.05
+const MIN_ZOOM = 60
+const MAX_ZOOM = 800
 
 function tracksFor(showPresentation: boolean): number[] {
   return showPresentation
@@ -72,9 +74,9 @@ export function TimelineEditor({
   onResizeClip,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const [pxPerSec, setPxPerSec] = useState(240)
+  const [pxPerSec, setPxPerSec] = useState(280)
   const duration = Math.max(skillDuration(file), 1.2)
-  const width = Math.max(duration * pxPerSec + 120, 720)
+  const width = Math.max(duration * pxPerSec + 160, 800)
   const tracks = tracksFor(showPresentation)
 
   const clipsByTrack = useMemo(() => {
@@ -95,24 +97,45 @@ export function TimelineEditor({
 
   const ticks = useMemo(() => {
     const list: number[] = []
-    const step = pxPerSec >= 280 ? 0.1 : pxPerSec >= 180 ? 0.25 : 0.5
+    const step = pxPerSec >= 400 ? 0.05 : pxPerSec >= 220 ? 0.1 : pxPerSec >= 140 ? 0.25 : 0.5
     for (let t = 0; t <= duration + 1e-6; t += step) {
       list.push(Number(t.toFixed(3)))
     }
     return list
   }, [duration, pxPerSec])
 
-  function onWheel(e: ReactWheelEvent) {
-    if (!(e.ctrlKey || e.metaKey)) return
-    e.preventDefault()
-    const factor = e.deltaY > 0 ? 0.9 : 1.1
-    setPxPerSec((v) =>
-      Math.min(640, Math.max(80, Number((v * factor).toFixed(1)))),
-    )
+  function setZoom(next: number) {
+    setPxPerSec(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)))
   }
 
+  function zoomBy(factor: number) {
+    setZoom(Number((pxPerSec * factor).toFixed(1)))
+  }
+
+  function fitZoom() {
+    const el = scrollerRef.current
+    const view = el?.clientWidth ?? 720
+    const fitted = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, (view - 100) / duration))
+    setZoom(Number(fitted.toFixed(1)))
+  }
+
+  // 滚轮直接缩放（非 passive，避免被浏览器吃掉）
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const factor = e.deltaY > 0 ? 0.88 : 1.14
+      setPxPerSec((v) =>
+        Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((v * factor).toFixed(1)))),
+      )
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
   function startPan(e: ReactPointerEvent) {
-    if (e.button !== 1 && !(e.button === 0 && e.altKey)) return
+    if (e.button !== 1 && !(e.button === 0 && e.altKey) && e.button !== 2) return
     e.preventDefault()
     const el = scrollerRef.current
     if (!el) return
@@ -139,12 +162,13 @@ export function TimelineEditor({
 
   function onLanePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest('.clip-block')) return
-    if (e.button === 1 || e.altKey) return
+    if (e.button === 1 || e.button === 2 || e.altKey) return
     onSelect(null)
     onSeek(timeFromX(e.clientX, e.currentTarget))
   }
 
   function startDrag(ref: ClipRef, clip: SkillClip, e: ReactPointerEvent) {
+    if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
     onSelect(ref)
@@ -186,16 +210,38 @@ export function TimelineEditor({
 
   return (
     <div className="timeline-shell">
-      <div className="timeline-hint">
-        Ctrl+滚轮缩放 · Alt/中键拖动画布 · 拖 Clip 改时 · 拖右缘改时长 · 吸附{' '}
-        {SNAP}s
+      <div className="timeline-zoombar">
+        <span className="zoom-label">缩放</span>
+        <button type="button" onClick={() => zoomBy(0.8)} title="缩小">
+          −
+        </button>
+        <input
+          className="zoom-slider"
+          type="range"
+          min={MIN_ZOOM}
+          max={MAX_ZOOM}
+          step={10}
+          value={pxPerSec}
+          onChange={(e) => setZoom(Number(e.target.value))}
+        />
+        <button type="button" onClick={() => zoomBy(1.25)} title="放大">
+          +
+        </button>
+        <span className="zoom-readout">{Math.round(pxPerSec)} px/s</span>
+        <button type="button" onClick={fitZoom}>
+          适配宽度
+        </button>
+        <span className="timeline-hint-inline">
+          滚轮缩放 · Alt/右键拖动画布 · 拖块改时 · 右缘改时长
+        </span>
       </div>
+
       <div
         className="panel-body timeline-scroll"
         ref={scrollerRef}
         style={{ overflow: 'auto', flex: 1 }}
-        onWheel={onWheel}
         onPointerDown={startPan}
+        onContextMenu={(e) => e.preventDefault()}
       >
         <div style={{ minWidth: width }}>
           <div className="ruler" style={{ width }}>
@@ -214,7 +260,7 @@ export function TimelineEditor({
             const meta = TRACK_META[trackId]
             const clips = clipsByTrack.get(trackId) ?? []
             const lanes = packLanes(clips)
-            const laneHeight = Math.max(36, 10 + lanes.maxLane * 28)
+            const laneHeight = Math.max(40, 12 + lanes.maxLane * 30)
             return (
               <div
                 className="track-row"
@@ -250,16 +296,19 @@ export function TimelineEditor({
                         style={{
                           left,
                           width: w,
-                          top: 6 + laneIndex * 28,
-                          background: `color-mix(in srgb, ${meta.color} 42%, #12171f)`,
+                          top: 8 + laneIndex * 30,
+                          background: `color-mix(in srgb, ${meta.color} 48%, #12171f)`,
                           borderColor: meta.color,
                           zIndex: isSelected ? 8 : 1 + laneIndex,
                         }}
-                        title={`${clip.Key} @ ${clip.Time.toFixed(2)}s · ${clip.Duration}s`}
+                        title={`${clip.Key}\n${clip.Time.toFixed(2)}s · 时长 ${clip.Duration}s\n拖动改时间，右缘改时长`}
                         onPointerDown={(e) => startDrag(ref, clip, e)}
                       >
                         <span className="clip-label">
                           {clip.Key || `T${clip.Track}`}
+                        </span>
+                        <span className="clip-time-tag">
+                          {clip.Time.toFixed(2)}
                         </span>
                         <span
                           className="clip-resize"
@@ -275,6 +324,7 @@ export function TimelineEditor({
           })}
         </div>
       </div>
+
       <OverlapPicker
         file={file}
         selected={selected}
@@ -312,7 +362,7 @@ function OverlapPicker({
 
   return (
     <div className="clip-picker">
-      <span className="clip-picker-label">Clip 列表</span>
+      <span className="clip-picker-label">Clip 精确定位（叠块时点这里）</span>
       <div className="clip-picker-row">
         {items.map(({ clip, ref }) => {
           const active =
