@@ -42,6 +42,7 @@ export default function App() {
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [loopPlay, setLoopPlay] = useState(false)
   const [library, setLibrary] = useState(() => loadLibraryState(catalog))
   const [layout, setLayout] = useState<EditorLayoutState>(() =>
     loadEditorLayout(),
@@ -137,6 +138,7 @@ export default function App() {
       setTime((prev) => {
         const next = prev + dt
         if (next >= sandboxModel.duration) {
+          if (loopPlay) return 0
           setPlaying(false)
           return sandboxModel.duration
         }
@@ -148,7 +150,7 @@ export default function App() {
     return () => {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     }
-  }, [playing, sandboxModel])
+  }, [playing, sandboxModel, loopPlay])
 
   function commitDraft(mutator: (prev: SkillConfigFile) => SkillConfigFile) {
     setDraft((prev) => {
@@ -363,11 +365,11 @@ export default function App() {
   const duration = skillDuration(draft)
   const libraryW = layout.libraryCollapsed ? 36 : layout.libraryWidth
   const inspectorW = layout.inspectorCollapsed ? 36 : layout.inspectorWidth
-  const debugH = layout.debugCollapsed
-    ? 32
+  const debugStyle = layout.debugCollapsed
+    ? { height: 32, flex: '0 0 auto' as const }
     : layout.debugMaximized
-      ? Math.max(360, layout.debugHeight + 280)
-      : layout.debugHeight
+      ? { flex: '1 1 auto' as const, minHeight: 0, height: 'auto' as const }
+      : { height: layout.debugHeight, flex: '0 0 auto' as const }
 
   return (
     <div className="ide timeline-driven">
@@ -529,16 +531,16 @@ export default function App() {
               if (layout.debugCollapsed) return
               patchLayout({
                 debugHeight: Math.min(
-                  420,
-                  Math.max(100, layout.debugHeight - dy),
+                  640,
+                  Math.max(120, layout.debugHeight - dy),
                 ),
               })
             }}
           />
 
           <div
-            className={`ide-debug${layout.debugCollapsed ? ' collapsed' : ''}`}
-            style={{ height: debugH }}
+            className={`ide-debug${layout.debugCollapsed ? ' collapsed' : ''}${layout.debugMaximized ? ' maximized' : ''}`}
+            style={debugStyle}
           >
             <div className="ide-debug-head">
               <div className="ide-debug-tabs">
@@ -564,8 +566,39 @@ export default function App() {
                   调试信息
                 </button>
               </div>
+              <div className="ide-debug-transport">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    if (time >= duration) setTime(0)
+                    setPlaying((p) => !p)
+                  }}
+                >
+                  {playing ? '暂停' : '播放'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaying(false)
+                    setTime(0)
+                  }}
+                >
+                  停到开头
+                </button>
+                <button
+                  type="button"
+                  className={loopPlay ? 'primary' : undefined}
+                  title="循环播放"
+                  onClick={() => setLoopPlay((v) => !v)}
+                >
+                  循环 {loopPlay ? '开' : '关'}
+                </button>
+                <span className="time-readout">
+                  {time.toFixed(3)}s / {duration.toFixed(2)}s
+                </span>
+              </div>
               <div className="ide-debug-actions">
-                <span className="time-readout">{time.toFixed(3)}s</span>
                 <button
                   type="button"
                   className="ghost"

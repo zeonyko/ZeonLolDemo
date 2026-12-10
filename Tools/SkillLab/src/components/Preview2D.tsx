@@ -20,8 +20,8 @@ interface Props {
 }
 
 const BASE_SCALE = 34
-const MIN_SCALE = 12
-const MAX_SCALE = 120
+const MIN_SCALE = 2.5
+const MAX_SCALE = 160
 const MOVE_STEP = 0.35
 const TURN_STEP = Math.PI / 16
 
@@ -530,6 +530,21 @@ export function Preview2D({
     drawRef.current()
   }
 
+  function fitToRange() {
+    const parent = wrapRef.current
+    if (!parent) return
+    const range = Math.max(frame.castRange || model.castRange || 1, 2)
+    const view = Math.min(parent.clientWidth, parent.clientHeight)
+    // 整圈攻击距离 + 边距都落入视野
+    const next = Math.min(
+      MAX_SCALE,
+      Math.max(MIN_SCALE, (view * 0.38) / range),
+    )
+    viewRef.current = { panX: 0, panY: 0, scale: Number(next.toFixed(2)) }
+    syncZoomLabel()
+    drawRef.current()
+  }
+
   function resetSandbox() {
     onUnitsChange(
       model.baseUnits.map((u) => ({ ...u })),
@@ -540,28 +555,23 @@ export function Preview2D({
   }
 
   return (
-    <div className="subpanel">
-      <div className="panel-title">
-        <span>运行预览</span>
-        <span className="pill">沙盘</span>
-        <span className="preview-zoom-readout" ref={zoomLabelRef}>
-          100%
-        </span>
-        <button type="button" className="ghost preview-reset-view" onClick={resetView}>
-          复位视角
-        </button>
-        <button type="button" className="ghost" onClick={resetSandbox}>
-          重置站位
-        </button>
-      </div>
-      <div className="preview-control-bar">
+    <div className="subpanel preview-subpanel">
+      <div className="preview-toolbar">
+        <div className="faction-legend compact">
+          {(['enemy', 'ally', 'neutral', 'self'] as const).map((f) => (
+            <span key={f} className="legend-item">
+              <i style={{ background: FACTION_COLOR[f] }} />
+              {FACTION_LABEL[f]}
+            </span>
+          ))}
+        </div>
         <label className="preview-check">
           <input
             type="checkbox"
             checked={autoAim}
             onChange={(e) => onAutoAimChange(e.target.checked)}
           />
-          自动朝向敌军
+          自动朝向
         </label>
         <button
           type="button"
@@ -573,20 +583,22 @@ export function Preview2D({
         >
           选中施法者
         </button>
-        <span className="legend-tip">
-          点单位选中 · 点地面移动 · 右键瞄准 · 拖单位微调 · 滚轮缩放 · 中键平移
+        <span className="preview-zoom-readout" ref={zoomLabelRef}>
+          100%
         </span>
-      </div>
-      <div className="faction-legend">
-        {(['enemy', 'ally', 'neutral', 'self'] as const).map((f) => (
-          <span key={f} className="legend-item">
-            <i style={{ background: FACTION_COLOR[f] }} />
-            {FACTION_LABEL[f]}
-          </span>
-        ))}
-        {playing && (
-          <span className="legend-tip">播放只读模拟，不会改你的站位布局</span>
-        )}
+        <button type="button" className="ghost" onClick={fitToRange}>
+          适配射程
+        </button>
+        <button type="button" className="ghost" onClick={resetView}>
+          复位视角
+        </button>
+        <button type="button" className="ghost" onClick={resetSandbox}>
+          重置站位
+        </button>
+        <span className="legend-tip">
+          点地移动 · 右键瞄准 · 滚轮缩放 · 中键平移
+          {playing ? ' · 播放中布局锁定' : ''}
+        </span>
       </div>
       <div
         className={`preview-canvas-wrap${focused ? ' focused' : ''}`}
