@@ -212,7 +212,7 @@ export function Preview2D({
         const selected = selectedId === unit.id
         const locked = lockedTargetId === unit.id
         drawUnit(ctx, s.x, s.y, unit, flashing, selected)
-        if (locked && model.needsLockTarget) {
+        if (locked && model.isSingleTarget) {
           drawLockRing(ctx, s.x, s.y)
         }
         if (unit.id === frame.casterId) {
@@ -245,7 +245,7 @@ export function Preview2D({
       const deg = ((frame.facing * 180) / Math.PI).toFixed(0)
       const targetLabel =
         TARGET_TYPE_LABELS[model.allowedTargets] ?? `T${model.allowedTargets}`
-      const aimLabel = model.needsLockTarget
+      const aimLabel = model.isSingleTarget
         ? `锁敌${lockedTargetId ? ` · ${lockedTargetId}` : ' · 未选'}`
         : model.needsAimDirection
           ? '方向瞄准'
@@ -351,7 +351,7 @@ export function Preview2D({
       if (unit) {
         setSelectedId(unit.id)
         // 普攻/单体：点敌军即锁定目标
-        if (model.needsLockTarget && unit.faction !== 'self') {
+        if (model.isSingleTarget && unit.faction !== 'self') {
           onLockTarget(unit.id)
         }
         if (e.shiftKey && unit.faction !== 'self') {
@@ -686,16 +686,16 @@ export function Preview2D({
           </label>
         </div>
         <span
-          className={`preview-aim-mode ${model.needsLockTarget ? 'lock' : model.needsAimDirection ? 'dir' : ''}`}
+          className={`preview-aim-mode ${model.isSingleTarget ? 'lock' : model.needsAimDirection ? 'dir' : ''}`}
           title={
-            model.needsLockTarget
+            model.isSingleTarget
               ? '普攻/单体：点敌军锁定，子弹追目标'
               : model.needsAimDirection
                 ? '方向技：右键改朝向，子弹沿朝向飞'
                 : '自身技'
           }
         >
-          {model.needsLockTarget
+          {model.isSingleTarget
             ? '瞄准 · 锁敌'
             : model.needsAimDirection
               ? '瞄准 · 方向'
@@ -732,7 +732,7 @@ export function Preview2D({
           重置站位
         </button>
         <span className="legend-tip">
-          {model.needsLockTarget
+          {model.isSingleTarget
             ? '点敌军锁定 · 子弹追目标（与朝向无关）'
             : model.needsAimDirection
               ? '右键改朝向 · 子弹沿朝向飞'

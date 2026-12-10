@@ -15,7 +15,7 @@ MonoBehaviour:
   SkillId: 31000102
   SkillName: "Boss\u666E\u653B"
   Type: 0
-  AllowedTargets: 3
+  AllowedTargets: 1
   CastRange: 2.4
   Cooldown: 1.4
   CostMana: 0

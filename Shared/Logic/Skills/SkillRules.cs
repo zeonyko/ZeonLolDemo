@@ -150,13 +150,12 @@ namespace Shared
         public static bool IsSelfTarget(int skillId) =>
             SkillCatalog.TryGet(skillId, out var data) && IsSelfTarget(data);
 
-        public static bool NeedsLockTarget(SkillConfig data) =>
-            data != null && data.NeedsLockTarget;
+        /// <summary>单体瞄准：必须锁目标才能放（普攻也应配成单体）。</summary>
+        public static bool IsSingleTarget(SkillConfig data) =>
+            data != null && data.TargetMode == TargetType.SingleTarget;
 
-        public static bool NeedsLockTarget(int skillId)
-        {
-            return SkillCatalog.TryGet(skillId, out var data) && NeedsLockTarget(data);
-        }
+        public static bool IsSingleTarget(int skillId) =>
+            SkillCatalog.TryGet(skillId, out var data) && IsSingleTarget(data);
 
         public static bool RequiresAttackGate(SkillConfig data) =>
             data != null && data.RequiresAttackGate;
@@ -196,7 +195,7 @@ namespace Shared
         public static CastApproachPolicy GetCastApproach(SkillConfig data)
         {
             if (data == null) return CastApproachPolicy.None;
-            if (data.IsAutoAttack && data.NeedsLockTarget)
+            if (data.IsAutoAttack && data.TargetMode == TargetType.SingleTarget)
                 return CastApproachPolicy.WalkIntoRange;
             if (data.ResolveMode == ESkillResolveMode.Blink)
                 return CastApproachPolicy.ClampInstant;

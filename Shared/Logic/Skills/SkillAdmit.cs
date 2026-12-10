@@ -19,7 +19,7 @@ namespace Shared
             if (!q.CanCast) return false;
             if (SkillRules.RequiresAttackGate(def) && !q.CanAttack) return false;
             if (def.ResolveMode == ESkillResolveMode.Jump && !q.IsGrounded) return false;
-            if (def.NeedsLockTarget && !q.HasLockInRange) return false;
+            if (SkillRules.IsSingleTarget(def) && !q.HasLockInRange) return false;
             return true;
         }
     }

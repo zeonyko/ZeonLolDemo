@@ -56,7 +56,7 @@ namespace Client.Battle
             if (def.IsAutoAttack)
                 return TryResolveAutoAttack(casterId, def, aim, out target);
 
-            if (def.NeedsLockTarget)
+            if (def.TargetMode == TargetType.SingleTarget)
                 return TryResolveLock(casterId, def, aim, out target);
 
             if (SkillRules.NeedsPointTarget(def))

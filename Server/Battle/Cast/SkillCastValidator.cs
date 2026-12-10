@@ -43,7 +43,7 @@ namespace Server.Battle
 
             long targetEntityId = 0;
             bool hasLockInRange = true;
-            if (def.NeedsLockTarget)
+            if (def.TargetMode == TargetType.SingleTarget)
             {
                 var lockTarget = scene.GetEntity(req.TargetId);
                 hasLockInRange = lockTarget != null

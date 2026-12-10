@@ -42,8 +42,6 @@ namespace Shared
         public int ProjectileId => SkillClipUtil.ResolvePrimaryProjectileId(Clips);
         public ESkillResolveMode ResolveMode => SkillClipUtil.ResolveMode(Clips, TargetMode);
         public bool HasCasterMotion => SkillClipUtil.HasMotion(Clips);
-        /// <summary>普攻和单体技都必须锁敌人；没目标不能空挥。</summary>
-        public bool NeedsLockTarget => IsAutoAttack || TargetMode == TargetType.SingleTarget;
         public bool AllowsCastWhileRooted => ResolveMode == ESkillResolveMode.Blink;
         /// <summary>移动是否取消本技能（普攻前摇、引导）。和「施法期能不能走动」不是一回事。</summary>
         public bool CanMoveInterrupt =>

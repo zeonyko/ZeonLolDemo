@@ -23,7 +23,7 @@ namespace Client.Battle
                           || stateComp.CanCastSkill(data.IsProjectile, data.AllowsCastWhileRooted),
                 CanAttack = stateComp == null || stateComp.CanAttack,
                 IsGrounded = transformComp != null && transformComp.IsGrounded,
-                HasLockInRange = !data.NeedsLockTarget
+                HasLockInRange = data.TargetMode != TargetType.SingleTarget
                                  || SkillTargeting.HasLockInRange(ownerId, skillId)
             };
             return SkillAdmit.CanBegin(data, q);

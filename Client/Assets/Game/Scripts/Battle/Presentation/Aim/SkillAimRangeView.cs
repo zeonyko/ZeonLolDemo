@@ -113,7 +113,7 @@ namespace Client.Battle
         static bool TryBuildBlinkSpec(int skillId, SkillConfig def, out IndicatorSpec spec)
         {
             spec = default;
-            if (def.NeedsLockTarget)
+            if (def.TargetMode == TargetType.SingleTarget)
             {
                 float lockRange = SkillTargeting.GetRange(def);
                 if (lockRange <= 0.05f) return false;
@@ -167,7 +167,7 @@ namespace Client.Battle
         static bool TryBuildDashSpec(int skillId, SkillConfig def, out IndicatorSpec spec)
         {
             spec = default;
-            if (def.NeedsLockTarget)
+            if (def.TargetMode == TargetType.SingleTarget)
             {
                 float lockRange = SkillTargeting.GetRange(def);
                 if (lockRange <= 0.05f) return false;

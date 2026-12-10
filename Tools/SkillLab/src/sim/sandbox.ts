@@ -92,9 +92,9 @@ export interface SandboxModel {
   /** 0 自身 / 1 单体 / 2 落点 / 3 方向 */
   allowedTargets: number
   isAutoAttack: boolean
-  /** 普攻或单体：必须锁目标，弹道追目标 */
-  needsLockTarget: boolean
-  /** 方向/落点技（非普攻）：弹道/判定跟施法朝向 */
+  /** AllowedTargets===1：必须锁目标，弹道追目标 */
+  isSingleTarget: boolean
+  /** 方向/落点技：弹道/判定跟施法朝向 */
   needsAimDirection: boolean
   name: string
   skillId: number
@@ -175,16 +175,16 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
   }))
   const allowedTargets = file.Logic.AllowedTargets ?? 1
   const isAutoAttack = !!file.Logic.IsAutoAttack
-  // 对齐 Shared SkillConfig / SkillRules
-  const needsLockTarget = isAutoAttack || allowedTargets === 1
+  // 对齐 Shared：锁敌 = AllowedTargets 单体；方向/落点才需要朝向瞄准
+  const isSingleTarget = allowedTargets === 1
   const needsAimDirection =
-    !isAutoAttack && (allowedTargets === 2 || allowedTargets === 3)
+    !isSingleTarget && (allowedTargets === 2 || allowedTargets === 3)
   return {
     duration: skillDuration(file),
     castRange: file.Logic.CastRange ?? 0,
     allowedTargets,
     isAutoAttack,
-    needsLockTarget,
+    isSingleTarget,
     needsAimDirection,
     name: file.Logic.Name,
     skillId: file.Logic.SkillId,
@@ -324,7 +324,7 @@ export function sampleSandbox(
     facingOverride != null && Number.isFinite(facingOverride)
   if (useManualFacing) {
     facing = facingOverride as number
-  } else if (model.needsLockTarget && locked) {
+  } else if (model.isSingleTarget && locked) {
     facing = Math.atan2(locked.y - caster.y, locked.x - caster.x)
   } else if (primaryEnemy) {
     facing = Math.atan2(primaryEnemy.y - caster.y, primaryEnemy.x - caster.x)
@@ -340,7 +340,7 @@ export function sampleSandbox(
 
     const liveCaster = units.find((u) => u.id === casterId)!
     if (!useManualFacing) {
-      if (model.needsLockTarget && locked) {
+      if (model.isSingleTarget && locked) {
         facing = Math.atan2(
           locked.y - liveCaster.y,
           locked.x - liveCaster.x,
@@ -485,7 +485,7 @@ export function sampleSandbox(
         let travel = maxDistance
         let lockTarget: SandboxUnit | undefined
 
-        if (model.needsLockTarget) {
+        if (model.isSingleTarget) {
           // 普攻 / 单体：追锁定目标（无锁则不空放）
           lockTarget =
             locked && factionMatchesRelation(locked.faction, relation)
@@ -540,7 +540,7 @@ export function sampleSandbox(
         if (!impacted || damagedByProjectile.has(id)) continue
         damagedByProjectile.add(id)
 
-        if (model.needsLockTarget && lockTarget) {
+        if (model.isSingleTarget && lockTarget) {
           lockTarget.hp = Math.max(0, lockTarget.hp - amount)
           pushFlash(flashes, lockTarget, amount, impactAt)
           continue
@@ -575,7 +575,7 @@ export function sampleSandbox(
     }
   }
 
-  const aimMode: SandboxFrame['aimMode'] = model.needsLockTarget
+  const aimMode: SandboxFrame['aimMode'] = model.isSingleTarget
     ? 'lock'
     : model.allowedTargets === 0
       ? 'self'
