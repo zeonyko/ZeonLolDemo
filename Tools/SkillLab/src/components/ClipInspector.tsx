@@ -386,7 +386,7 @@ function HitParams({
               />
             </div>
             <div className="field">
-              <label>宽 / 半径</label>
+              <label>纵深 SizeX（盒长/半径）</label>
               <input
                 type="number"
                 step="0.1"
@@ -400,7 +400,7 @@ function HitParams({
               />
             </div>
             <div className="field">
-              <label>高 / 角度</label>
+              <label>宽度 SizeY（盒宽/扇角°）</label>
               <input
                 type="number"
                 step="0.1"
@@ -414,7 +414,7 @@ function HitParams({
               />
             </div>
             <div className="field">
-              <label>前向偏移</label>
+              <label>前向偏移 OffsetZ</label>
               <input
                 type="number"
                 step="0.1"
@@ -428,7 +428,7 @@ function HitParams({
               />
             </div>
             <div className="field">
-              <label>侧向偏移</label>
+              <label>侧向偏移 OffsetX</label>
               <input
                 type="number"
                 step="0.1"
@@ -441,6 +441,10 @@ function HitParams({
                 }
               />
             </div>
+            <p className="hint" style={{ gridColumn: '1 / -1' }}>
+              盒子从锚点沿朝向往前铺 [0→SizeX]，不是围着脚底居中。OffsetZ=0
+              时贴着施法者往前伸。
+            </p>
             <div className="field">
               <label>伤害</label>
               <input

@@ -214,6 +214,12 @@ function estimateDamage(
   return Math.max(1, Math.round(base * (dmg.Coefficient || 1)))
 }
 
+/**
+ * 与 Shared/Logic/Combat/ShapeOverlap.cs 对齐：
+ * - lx = 朝向纵深（forward），ly = 侧向
+ * - 盒子：从原点沿朝向 [0, SizeX]，侧向宽度 SizeY（不是围着原点居中）
+ * - 圆/扇：SizeX 为半径，扇形 SizeY 为角度
+ */
 function pointInShape(
   px: number,
   py: number,
@@ -224,8 +230,9 @@ function pointInShape(
 ): boolean {
   const dx = px - ox
   const dy = py - oy
-  const lx = Math.cos(-facing) * dx - Math.sin(-facing) * dy
-  const ly = Math.sin(-facing) * dx + Math.cos(-facing) * dy
+  // lx = forward，ly = lateral（与 ShapeOverlap localZ / localX 一致）
+  const lx = Math.cos(facing) * dx + Math.sin(facing) * dy
+  const ly = -Math.sin(facing) * dx + Math.cos(facing) * dy
   const type = shape.ShapeType
   if (type === 1) {
     const r = Math.max(shape.SizeX, 0.2)
@@ -237,9 +244,9 @@ function pointInShape(
     const ang = Math.atan2(ly, lx)
     return Math.hypot(lx, ly) <= r && Math.abs(ang) <= half
   }
-  const hw = Math.max(shape.SizeX, 0.2) * 0.5
-  const hh = Math.max(shape.SizeY || shape.SizeX, 0.2) * 0.5
-  return Math.abs(lx) <= hw && Math.abs(ly) <= hh
+  const length = Math.max(shape.SizeX, 0.2)
+  const halfWid = Math.max(shape.SizeY || shape.SizeX, 0.2) * 0.5
+  return Math.abs(ly) <= halfWid && lx >= -1e-4 && lx <= length
 }
 
 function pushFlash(
@@ -331,14 +338,19 @@ export function sampleSandbox(
           expiresAt: clipEnd(clip) + 0.35,
           relation,
         })
+        // origin + OffsetX*right + OffsetZ*dir（同 ShapeOverlap）
+        const dirX = Math.cos(facing)
+        const dirY = Math.sin(facing)
+        const rightX = Math.sin(facing)
+        const rightY = -Math.cos(facing)
         const ox =
           liveCaster.x +
-          Math.cos(facing) * (hit.Shape.OffsetZ || 0) -
-          Math.sin(facing) * (hit.Shape.OffsetX || 0)
+          (hit.Shape.OffsetX || 0) * rightX +
+          (hit.Shape.OffsetZ || 0) * dirX
         const oy =
           liveCaster.y +
-          Math.sin(facing) * (hit.Shape.OffsetZ || 0) +
-          Math.cos(facing) * (hit.Shape.OffsetX || 0)
+          (hit.Shape.OffsetX || 0) * rightY +
+          (hit.Shape.OffsetZ || 0) * dirY
 
         // 0 / 未填：不限制人数；显式 1 表示单体
         const rawMax = hit.Anchor?.MaxTargetCount
@@ -385,14 +397,18 @@ export function sampleSandbox(
           area.Shape?.SizeX ||
           area.Anchor?.SearchRadius ||
           1.2
+        const aDirX = Math.cos(facing)
+        const aDirY = Math.sin(facing)
+        const aRightX = Math.sin(facing)
+        const aRightY = -Math.cos(facing)
         const ox =
           liveCaster.x +
-          Math.cos(facing) * (area.Shape?.OffsetZ || 0) -
-          Math.sin(facing) * (area.Shape?.OffsetX || 0)
+          (area.Shape?.OffsetX || 0) * aRightX +
+          (area.Shape?.OffsetZ || 0) * aDirX
         const oy =
           liveCaster.y +
-          Math.sin(facing) * (area.Shape?.OffsetZ || 0) +
-          Math.cos(facing) * (area.Shape?.OffsetX || 0)
+          (area.Shape?.OffsetX || 0) * aRightY +
+          (area.Shape?.OffsetZ || 0) * aDirY
         const duration = Math.max(area.Duration || 0.5, 0.2)
         areas.push({
           name: area.Name || 'Area',

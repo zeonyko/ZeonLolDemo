@@ -1012,6 +1012,24 @@ function drawUnit(
   ctx.fillRect(x - 14, y + 12, 28 * ratio, 4)
 }
 
+function shapeOrigin(
+  casterX: number,
+  casterY: number,
+  facing: number,
+  offsetX: number,
+  offsetZ: number,
+) {
+  // 与 ShapeOverlap：origin + OffsetX*right + OffsetZ*dir
+  const dirX = Math.cos(facing)
+  const dirY = Math.sin(facing)
+  const rightX = Math.sin(facing)
+  const rightY = -Math.cos(facing)
+  return {
+    x: casterX + offsetX * rightX + offsetZ * dirX,
+    y: casterY + offsetX * rightY + offsetZ * dirY,
+  }
+}
+
 function drawShape(
   ctx: CanvasRenderingContext2D,
   toScreen: (x: number, y: number) => { x: number; y: number },
@@ -1029,14 +1047,18 @@ function drawShape(
   },
   scale: number,
 ) {
-  const ox = shape.OffsetZ || 0
-  const oy = shape.OffsetX || 0
-  const cx = casterX + Math.cos(facing) * ox - Math.sin(facing) * oy
-  const cy = casterY + Math.sin(facing) * ox + Math.cos(facing) * oy
-  const center = toScreen(cx, cy)
+  const origin = shapeOrigin(
+    casterX,
+    casterY,
+    facing,
+    shape.OffsetX || 0,
+    shape.OffsetZ || 0,
+  )
+  const anchor = toScreen(origin.x, origin.y)
 
   ctx.save()
-  ctx.translate(center.x, center.y)
+  ctx.translate(anchor.x, anchor.y)
+  // 屏幕 Y 向上为世界 -Y，朝向角需取反以对齐 forward→本地 +X
   ctx.rotate(-facing)
   ctx.fillStyle = 'rgba(240, 166, 110, 0.28)'
   ctx.strokeStyle = 'rgba(240, 166, 110, 0.9)'
@@ -1059,10 +1081,11 @@ function drawShape(
     ctx.fill()
     ctx.stroke()
   } else {
-    const hw = Math.max(shape.SizeX, 0.2) * scale * 0.5
-    const hh = Math.max(shape.SizeY || shape.SizeX, 0.2) * scale * 0.5
+    // 盒子：从锚点沿朝向铺开 [0, SizeX]，侧向宽度 SizeY（非居中）
+    const length = Math.max(shape.SizeX, 0.2) * scale
+    const halfW = Math.max(shape.SizeY || shape.SizeX, 0.2) * scale * 0.5
     ctx.beginPath()
-    ctx.rect(-hw, -hh, hw * 2, hh * 2)
+    ctx.rect(0, -halfW, length, halfW * 2)
     ctx.fill()
     ctx.stroke()
   }
