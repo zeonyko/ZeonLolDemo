@@ -1704,7 +1704,23 @@ button:disabled {
 
 .ide-toolbar .brand {
   justify-self: start;
+  align-items: center;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ide-toolbar .brand > * {
+  flex: none;
+}
+
+.ide-toolbar .brand > .ide-skill-name,
+.ide-toolbar .brand > .pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ide-skill-name {
@@ -1748,7 +1764,20 @@ button:disabled {
   gap: 6px;
   justify-self: end;
   min-width: 0;
+  max-width: 100%;
   flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ide-toolbar-actions > *,
+.ide-transport > * {
+  flex: none;
+}
+
+.ide-transport {
+  white-space: nowrap;
 }
 
 .ide-debug-actions .time-readout.faint {
@@ -2611,4 +2640,74 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* ========== 子弹工作区 ========== */
+.workspace-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 10px;
+  padding: 2px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  align-self: center;
+}
+
+.workspace-tabs button {
+  padding: 3px 12px;
+  font-size: 12px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.workspace-tabs button.active {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--accent);
+}
+
+.projectile-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.projectile-editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 14px 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0 12px;
+  align-content: start;
+}
+
+.projectile-editor-body .module-card h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.seg-toggle {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.seg-toggle button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+button.linkish {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+button.linkish:hover {
+  text-decoration: underline;
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ClipInspectorBody } from './ClipInspector'
 import { SkillSettings } from './SkillSettings'
 import { WinChromeButton } from './WinChrome'
+import type { ProjectileListItem } from '../data/projectiles'
 import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
 
 export type PropertyTab = 'settings' | 'clip'
@@ -11,6 +12,8 @@ interface Props {
   selected: ClipRef | null
   onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
+  projectileItems?: ProjectileListItem[]
+  onOpenProjectile?: (projectileId: number) => void
   collapsed?: boolean
   onToggleCollapse?: () => void
 }
@@ -21,6 +24,8 @@ export function PropertyDock({
   selected,
   onPatchClip,
   onPatchLogic,
+  projectileItems,
+  onOpenProjectile,
   collapsed,
   onToggleCollapse,
 }: Props) {
@@ -79,6 +84,8 @@ export function PropertyDock({
             selected={selected}
             onPatchClip={onPatchClip}
             onPatchLogic={onPatchLogic}
+            projectileItems={projectileItems}
+            onOpenProjectile={onOpenProjectile}
           />
         )}
       </div>

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ClipQuickJump } from './components/ClipQuickJump'
 import { EventLog } from './components/EventLog'
 import { Preview2D } from './components/Preview2D'
+import { ProjectileEditor } from './components/ProjectileEditor'
+import { ProjectileLibrary } from './components/ProjectileLibrary'
 import { PropertyDock } from './components/PropertyDock'
 import { SkillLibrary } from './components/SkillLibrary'
 import { Splitter } from './components/SplitPane'
@@ -10,16 +12,27 @@ import { WinChromeButton } from './components/WinChrome'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
 import {
+  createBlankProjectile,
+  duplicateProjectile,
+  mergeProjectileLibrary,
+  nextProjectileId,
+  projectileCatalog,
+  type ProjectileFile,
+  type ProjectileListItem,
+} from './data/projectiles'
+import {
   loadEditorLayout,
   saveEditorLayout,
   type EditorLayoutState,
 } from './lib/editorLayout'
 import { SkillHistory } from './lib/history'
+import { ProjectileHistory } from './lib/projectileHistory'
 import {
   loadSandboxLayout,
   saveSandboxLayout,
 } from './lib/sandboxLayout'
 import { buildPlayback, eventsUpTo } from './sim/playback'
+import { buildProjectileProbeSkill } from './sim/projectilePreview'
 import {
   buildSandboxModel,
   defaultSandboxUnits,
@@ -36,7 +49,38 @@ import './styles/app.css'
 
 const catalog = loadSkillCatalog()
 
+type Workspace = 'skill' | 'projectile'
+type FireMode = 'direction' | 'lock'
+
+function downloadJson(fileName: string, data: unknown) {
+  const text = `${JSON.stringify(data, null, 4)}\n`
+  const blob = new Blob([text], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export default function App() {
+  const [workspace, setWorkspace] = useState<Workspace>('skill')
+  const [selectedProjectileId, setSelectedProjectileId] = useState<
+    number | null
+  >(projectileCatalog[0]?.id ?? null)
+  /** 改过/新建的子弹草稿；技能预览同样读它，改子弹即时反映到引用它的技能 */
+  const [projectileDrafts, setProjectileDrafts] = useState<
+    Record<number, ProjectileFile>
+  >({})
+  const [projectileExtras, setProjectileExtras] = useState<
+    ProjectileListItem[]
+  >([])
+  /** 最近一次导出的 JSON，用于判断「未导出」 */
+  const [projectileExported, setProjectileExported] = useState<
+    Record<number, string>
+  >({})
+  const [fireMode, setFireMode] = useState<FireMode>('direction')
+  const projectileHistoryRef = useRef(new ProjectileHistory())
   const [selectedId, setSelectedId] = useState<number>(
     catalog.find((s) => s.id === 11010201)?.id ?? catalog[0]?.id ?? 0,
   )
@@ -95,60 +139,110 @@ export default function App() {
     historyRef.current.clear()
     setDraft(cloneSkill(source.file))
     setSelectedClip(null)
-    setTime(0)
-    setPlaying(false)
-    setAftermath(0)
-    setAftermathActive(false)
-    // 站位布局按技能记忆，播放不会清空
-    const saved = loadSandboxLayout(source.id)
-    const modelHints = buildSandboxModel(source.file)
+    bumpHistory((n) => n + 1)
+  }, [source])
+
+  const projectileItems = useMemo(
+    () => mergeProjectileLibrary(projectileExtras, projectileDrafts),
+    [projectileExtras, projectileDrafts],
+  )
+  const currentProjectile = useMemo(
+    () =>
+      projectileItems.find((p) => p.id === selectedProjectileId)?.file ?? null,
+    [projectileItems, selectedProjectileId],
+  )
+  const projectileDirtyIds = useMemo(() => {
+    const ids = new Set<number>()
+    for (const [key, file] of Object.entries(projectileDrafts)) {
+      const id = Number(key)
+      const base =
+        projectileExported[id] ??
+        (() => {
+          const src = projectileCatalog.find((p) => p.id === id)
+          return src ? JSON.stringify(src.file) : null
+        })()
+      if (JSON.stringify(file) !== base) ids.add(id)
+    }
+    return ids
+  }, [projectileDrafts, projectileExported])
+
+  const probeSkill = useMemo(
+    () =>
+      workspace === 'projectile' && currentProjectile
+        ? buildProjectileProbeSkill(currentProjectile, fireMode)
+        : null,
+    [workspace, currentProjectile, fireMode],
+  )
+  /** 子弹工作区预览的是合成的「试射技能」，其余播放逻辑与技能完全共用 */
+  const activeSkill = workspace === 'projectile' ? probeSkill : draft
+
+  // 站位布局按技能 / 试射记忆，播放不会清空
+  const layoutKey =
+    workspace === 'projectile'
+      ? (probeSkill?.Logic.SkillId ?? null)
+      : (source?.id ?? null)
+  const layoutAimHint =
+    workspace === 'projectile'
+      ? fireMode === 'direction'
+      : source
+        ? buildSandboxModel(source.file).needsAimDirection
+        : false
+
+  function applySavedLayout(key: number, needsAimDirection: boolean) {
+    const saved = loadSandboxLayout(key)
     setSandboxUnits(saved.units)
     setSandboxFacing(saved.facing)
     setLockedTargetId(saved.lockedTargetId ?? 'e1')
     // 方向技默认关自动朝向，方便右键改方向；锁敌技默认开
-    setSandboxAutoAim(
-      saved.hasAutoAim
-        ? saved.autoAim
-        : !modelHints.needsAimDirection,
-    )
-    bumpHistory((n) => n + 1)
-  }, [source])
+    setSandboxAutoAim(saved.hasAutoAim ? saved.autoAim : !needsAimDirection)
+  }
 
   useEffect(() => {
-    if (!source) return
-    saveSandboxLayout(source.id, {
+    if (layoutKey == null) return
+    setTime(0)
+    setPlaying(false)
+    setAftermath(0)
+    setAftermathActive(false)
+    applySavedLayout(layoutKey, layoutAimHint)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey])
+
+  useEffect(() => {
+    if (layoutKey == null) return
+    saveSandboxLayout(layoutKey, {
       units: sandboxUnits,
       facing: sandboxFacing,
       autoAim: sandboxAutoAim,
       hasAutoAim: true,
       lockedTargetId,
     })
-  }, [source, sandboxUnits, sandboxFacing, sandboxAutoAim, lockedTargetId])
+  }, [layoutKey, sandboxUnits, sandboxFacing, sandboxAutoAim, lockedTargetId])
 
   const playbackModel = useMemo(
-    () => (draft ? buildPlayback(draft) : null),
-    [draft],
+    () => (activeSkill ? buildPlayback(activeSkill) : null),
+    [activeSkill],
   )
   const sandboxModel = useMemo(
-    () => (draft ? buildSandboxModel(draft) : null),
-    [draft],
+    () =>
+      activeSkill ? buildSandboxModel(activeSkill, projectileDrafts) : null,
+    [activeSkill, projectileDrafts],
   )
   const frame = useMemo(() => {
-    if (!sandboxModel || !draft) return null
+    if (!sandboxModel || !activeSkill) return null
     // scrubber 用技能时间；余波只加在采样时刻上
     const simTime = Math.min(time, sandboxModel.duration) + aftermath
     const facingOverride = sandboxAutoAim ? null : sandboxFacing
     return sampleSandbox(
       sandboxModel,
       simTime,
-      draft.Logic.Damage ?? 0,
+      activeSkill.Logic.Damage ?? 0,
       sandboxUnits,
       facingOverride,
       lockedTargetId,
     )
   }, [
     sandboxModel,
-    draft,
+    activeSkill,
     time,
     aftermath,
     sandboxUnits,
@@ -362,7 +456,91 @@ export default function App() {
     setSelectedClip(null)
   }
 
+  function setProjectileDraft(file: ProjectileFile) {
+    setProjectileDrafts((prev) => ({
+      ...prev,
+      [file.Logic.ProjectileId]: file,
+    }))
+  }
+
+  function commitProjectile(next: ProjectileFile) {
+    if (!currentProjectile) return
+    projectileHistoryRef.current.push(currentProjectile)
+    setProjectileDraft(next)
+    bumpHistory((n) => n + 1)
+  }
+
+  function selectProjectile(id: number) {
+    if (id !== selectedProjectileId) projectileHistoryRef.current.clear()
+    setSelectedProjectileId(id)
+    bumpHistory((n) => n + 1)
+  }
+
+  function addProjectile(file: ProjectileFile) {
+    const id = file.Logic.ProjectileId
+    setProjectileExtras((prev) => [
+      ...prev,
+      {
+        id,
+        name: file.Logic.Name,
+        fileName: `Projectile_${id}.json`,
+        file,
+        ephemeral: true,
+      },
+    ])
+    setProjectileDraft(file)
+    selectProjectile(id)
+  }
+
+  function createProjectile() {
+    addProjectile(createBlankProjectile(nextProjectileId(projectileItems)))
+  }
+
+  function duplicateProjectileById(id: number) {
+    const src = projectileItems.find((p) => p.id === id)
+    if (!src) return
+    addProjectile(
+      duplicateProjectile(src.file, nextProjectileId(projectileItems, id + 1)),
+    )
+  }
+
+  function openProjectileWorkspace(id: number) {
+    // 从技能跳过来时，按该技能的瞄准方式试射
+    if (sandboxModel) {
+      setFireMode(sandboxModel.isSingleTarget ? 'lock' : 'direction')
+    }
+    selectProjectile(id)
+    setWorkspace('projectile')
+  }
+
+  function openSkillWorkspace(skillId?: number) {
+    if (skillId != null) setSelectedId(skillId)
+    setWorkspace('skill')
+    bumpHistory((n) => n + 1)
+  }
+
+  function changeFireMode(mode: FireMode) {
+    setFireMode(mode)
+    setPlaying(false)
+    clearAftermath()
+    setTime(0)
+  }
+
+  const activeHistory =
+    workspace === 'projectile'
+      ? projectileHistoryRef.current
+      : historyRef.current
+
   function undo() {
+    if (workspace === 'projectile') {
+      if (!currentProjectile) return
+      const prev = projectileHistoryRef.current.undo(currentProjectile)
+      if (prev) {
+        setProjectileDraft(prev)
+        bumpHistory((n) => n + 1)
+      }
+      return
+    }
     if (!draft) return
     const prev = historyRef.current.undo(draft)
     if (prev) {
@@ -372,6 +550,15 @@ export default function App() {
   }
 
   function redo() {
+    if (workspace === 'projectile') {
+      if (!currentProjectile) return
+      const next = projectileHistoryRef.current.redo(currentProjectile)
+      if (next) {
+        setProjectileDraft(next)
+        bumpHistory((n) => n + 1)
+      }
+      return
+    }
     if (!draft) return
     const next = historyRef.current.redo(draft)
     if (next) {
@@ -381,32 +568,48 @@ export default function App() {
   }
 
   function exportJson() {
+    if (workspace === 'projectile') {
+      if (!currentProjectile) return
+      const id = currentProjectile.Logic.ProjectileId
+      downloadJson(`Projectile_${id}.json`, currentProjectile)
+      setProjectileDraft(currentProjectile)
+      setProjectileExported((prev) => ({
+        ...prev,
+        [id]: JSON.stringify(currentProjectile),
+      }))
+      return
+    }
     if (!draft) return
-    const text = `${JSON.stringify(draft, null, 4)}\n`
-    const blob = new Blob([text], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `Skill_${draft.Logic.SkillId}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadJson(`Skill_${draft.Logic.SkillId}.json`, draft)
   }
 
   function resetFromSource() {
+    if (workspace === 'projectile') {
+      if (selectedProjectileId == null) return
+      const base = projectileCatalog.find((p) => p.id === selectedProjectileId)
+      if (!base) return
+      projectileHistoryRef.current.clear()
+      setProjectileDrafts((prev) => {
+        const next = { ...prev }
+        delete next[selectedProjectileId]
+        return next
+      })
+      setProjectileExported((prev) => {
+        const next = { ...prev }
+        delete next[selectedProjectileId]
+        return next
+      })
+      bumpHistory((n) => n + 1)
+      return
+    }
     if (!source) return
     historyRef.current.clear()
     setDraft(cloneSkill(source.file))
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
-    const saved = loadSandboxLayout(source.id)
-    const modelHints = buildSandboxModel(source.file)
-    setSandboxUnits(saved.units)
-    setSandboxFacing(saved.facing)
-    setLockedTargetId(saved.lockedTargetId ?? 'e1')
-    setSandboxAutoAim(
-      saved.hasAutoAim ? saved.autoAim : !modelHints.needsAimDirection,
-    )
+    clearAftermath()
+    applySavedLayout(source.id, buildSandboxModel(source.file).needsAimDirection)
     bumpHistory((n) => n + 1)
   }
 
@@ -489,9 +692,42 @@ export default function App() {
       <header className="ide-toolbar">
         <div className="brand">
           <strong>技能实验室</strong>
-          <span className="pill">Timeline 驱动</span>
-          <span className="ide-skill-name">{draft.Logic.Name}</span>
-          <span className="pill">{source.fileName}</span>
+          <div className="workspace-tabs" role="tablist">
+            <button
+              type="button"
+              className={workspace === 'skill' ? 'active' : ''}
+              onClick={() => openSkillWorkspace()}
+            >
+              技能
+            </button>
+            <button
+              type="button"
+              className={workspace === 'projectile' ? 'active' : ''}
+              onClick={() => {
+                setWorkspace('projectile')
+                bumpHistory((n) => n + 1)
+              }}
+            >
+              子弹
+            </button>
+          </div>
+          {workspace === 'skill' ? (
+            <>
+              <span className="ide-skill-name">{draft.Logic.Name}</span>
+              <span className="pill">{source.fileName}</span>
+            </>
+          ) : (
+            currentProjectile && (
+              <>
+                <span className="ide-skill-name">
+                  {currentProjectile.Logic.Name}
+                </span>
+                <span className="pill">
+                  Projectile_{currentProjectile.Logic.ProjectileId}.json
+                </span>
+              </>
+            )
+          )}
         </div>
         <div className="ide-transport" title="时间轴 / 场景预览共用">
           <button
@@ -550,19 +786,31 @@ export default function App() {
         <div className="ide-toolbar-actions">
           <button
             type="button"
-            disabled={!historyRef.current.canUndo()}
+            disabled={!activeHistory.canUndo()}
             onClick={undo}
           >
             撤销
           </button>
           <button
             type="button"
-            disabled={!historyRef.current.canRedo()}
+            disabled={!activeHistory.canRedo()}
             onClick={redo}
           >
             重做
           </button>
-          <button type="button" onClick={resetFromSource}>
+          <button
+            type="button"
+            disabled={
+              workspace === 'projectile' &&
+              !projectileCatalog.some((p) => p.id === selectedProjectileId)
+            }
+            title={
+              workspace === 'projectile'
+                ? '还原为 Config/Projectiles 里的原始数据'
+                : undefined
+            }
+            onClick={resetFromSource}
+          >
             重置
           </button>
           <button type="button" className="primary" onClick={exportJson}>
@@ -614,20 +862,31 @@ export default function App() {
           ) : (
             <>
               <div className="ide-side-head">
-                <span>技能库</span>
+                <span>{workspace === 'skill' ? '技能库' : '子弹库'}</span>
                 <WinChromeButton
                   kind="min"
-                  title="折叠技能库"
+                  title="折叠库"
                   onClick={() => patchLayout({ libraryCollapsed: true })}
                 />
               </div>
-              <SkillLibrary
-                items={catalog}
-                selectedId={selectedId}
-                library={library}
-                onLibraryChange={setLibrary}
-                onSelect={setSelectedId}
-              />
+              {workspace === 'skill' ? (
+                <SkillLibrary
+                  items={catalog}
+                  selectedId={selectedId}
+                  library={library}
+                  onLibraryChange={setLibrary}
+                  onSelect={setSelectedId}
+                />
+              ) : (
+                <ProjectileLibrary
+                  items={projectileItems}
+                  selectedId={selectedProjectileId}
+                  dirtyIds={projectileDirtyIds}
+                  onSelect={selectProjectile}
+                  onCreate={createProjectile}
+                  onDuplicate={duplicateProjectileById}
+                />
+              )}
             </>
           )}
         </aside>
@@ -644,7 +903,39 @@ export default function App() {
         />
 
         <div className="ide-center">
-          {!layout.debugMaximized && (
+          {!layout.debugMaximized && workspace === 'projectile' && (
+            <div className="ide-timeline-main">
+              {currentProjectile ? (
+                <ProjectileEditor
+                  file={currentProjectile}
+                  dirty={projectileDirtyIds.has(
+                    currentProjectile.Logic.ProjectileId,
+                  )}
+                  usedBy={catalog
+                    .map((s) =>
+                      s.id === selectedId ? { ...s, file: draft } : s,
+                    )
+                    .filter((s) =>
+                      s.file.Logic.Clips.some((c) =>
+                        (c.Hit?.ProjectileSpawns ?? []).some(
+                          (p) =>
+                            p.ProjectileId ===
+                            currentProjectile.Logic.ProjectileId,
+                        ),
+                      ),
+                    )}
+                  fireMode={fireMode}
+                  onFireModeChange={changeFireMode}
+                  onChange={commitProjectile}
+                  onOpenSkill={openSkillWorkspace}
+                />
+              ) : (
+                <div className="empty-soft">在左侧子弹库选择或新建一颗子弹</div>
+              )}
+            </div>
+          )}
+
+          {!layout.debugMaximized && workspace === 'skill' && (
             <div className="ide-timeline-main">
               <div className="ide-panel-head">
                 <span>技能时间轴 · 核心编辑区</span>
@@ -682,7 +973,7 @@ export default function App() {
           )}
 
           {/* 最大化预览时变成「精简时间轴」；平时夹在轨道与场景之间方便边看边跳 */}
-          {!layout.debugCollapsed && (
+          {!layout.debugCollapsed && workspace === 'skill' && (
             <ClipQuickJump
               file={draft}
               time={time}
@@ -814,7 +1105,7 @@ export default function App() {
                         <span className="k">瞄准</span>
                         <span>
                           {aimModeLabel}
-                          {draft.Logic.IsAutoAttack ? ' · 普攻' : ''}
+                          {activeSkill?.Logic.IsAutoAttack ? ' · 普攻' : ''}
                         </span>
                       </div>
                       <div>
@@ -957,34 +1248,40 @@ export default function App() {
           </div>
         </div>
 
-        <Splitter
-          axis="x"
-          title="调整检查器宽度"
-          onDrag={(dx) => {
-            if (layout.inspectorCollapsed) return
-            patchLayout({
-              inspectorWidth: Math.min(
-                480,
-                Math.max(260, layout.inspectorWidth - dx),
-              ),
-            })
-          }}
-        />
+        {workspace === 'skill' && (
+          <>
+            <Splitter
+              axis="x"
+              title="调整检查器宽度"
+              onDrag={(dx) => {
+                if (layout.inspectorCollapsed) return
+                patchLayout({
+                  inspectorWidth: Math.min(
+                    480,
+                    Math.max(260, layout.inspectorWidth - dx),
+                  ),
+                })
+              }}
+            />
 
-        <aside style={{ width: inspectorW }} className="ide-inspector">
-          <PropertyDock
-            file={draft}
-            selected={selectedClip}
-            onPatchClip={patchClip}
-            onPatchLogic={patchLogic}
-            collapsed={layout.inspectorCollapsed}
-            onToggleCollapse={() =>
-              patchLayout({
-                inspectorCollapsed: !layout.inspectorCollapsed,
-              })
-            }
-          />
-        </aside>
+            <aside style={{ width: inspectorW }} className="ide-inspector">
+              <PropertyDock
+                file={draft}
+                selected={selectedClip}
+                onPatchClip={patchClip}
+                onPatchLogic={patchLogic}
+                projectileItems={projectileItems}
+                onOpenProjectile={openProjectileWorkspace}
+                collapsed={layout.inspectorCollapsed}
+                onToggleCollapse={() =>
+                  patchLayout({
+                    inspectorCollapsed: !layout.inspectorCollapsed,
+                  })
+                }
+              />
+            </aside>
+          </>
+        )}
       </div>
     </div>
   )

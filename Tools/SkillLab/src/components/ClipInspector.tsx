@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { projectileCatalog } from '../data/projectiles'
+import { projectileCatalog, type ProjectileListItem } from '../data/projectiles'
 import {
   categorizeClip,
   clipCategoryLabel,
@@ -28,6 +28,8 @@ interface BodyProps {
   selected: ClipRef | null
   onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
+  projectileItems?: ProjectileListItem[]
+  onOpenProjectile?: (projectileId: number) => void
 }
 
 /** Clip 属性表单本体（嵌在 PropertyDock 的 Clip 页签内） */
@@ -36,6 +38,8 @@ export function ClipInspectorBody({
   selected,
   onPatchClip,
   onPatchLogic,
+  projectileItems,
+  onOpenProjectile,
 }: BodyProps) {
   const clip = selected ? resolveClip(file, selected) : null
   const category = clip && selected ? categorizeClip(clip, selected.side) : null
@@ -136,6 +140,8 @@ export function ClipInspectorBody({
           file={file}
           clipIndex={selected.index}
           onPatchLogic={onPatchLogic}
+          projectileItems={projectileItems ?? projectileCatalog}
+          onOpenProjectile={onOpenProjectile}
         />
       )}
 
@@ -198,16 +204,20 @@ function HitParams({
   file,
   clipIndex,
   onPatchLogic,
+  projectileItems,
+  onOpenProjectile,
 }: {
   file: SkillConfigFile
   clipIndex: number
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
+  projectileItems: ProjectileListItem[]
+  onOpenProjectile?: (projectileId: number) => void
 }) {
   const hit = file.Logic.Clips[clipIndex]?.Hit
   const shapes = hit?.ShapeHits ?? []
   const areas = hit?.AreaSpawns ?? []
   const projectiles = hit?.ProjectileSpawns ?? []
-  const defaultProjectileId = projectileCatalog[0]?.id ?? 0
+  const defaultProjectileId = projectileItems[0]?.id ?? 0
 
   function patchHit(mutator: (h: SkillHitPayload) => SkillHitPayload) {
     onPatchLogic({
@@ -699,12 +709,12 @@ function HitParams({
                   })
                 }
               >
-                {projectileCatalog.map((p) => (
+                {projectileItems.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.id} · {p.name}
                   </option>
                 ))}
-                {!projectileCatalog.some((p) => p.id === spawn.ProjectileId) && (
+                {!projectileItems.some((p) => p.id === spawn.ProjectileId) && (
                   <option value={spawn.ProjectileId}>
                     {spawn.ProjectileId} ·（未在表中）
                   </option>
@@ -712,6 +722,16 @@ function HitParams({
               </select>
             </div>
           </div>
+          {onOpenProjectile && (
+            <button
+              type="button"
+              style={{ marginTop: 8 }}
+              disabled={!projectileItems.some((p) => p.id === spawn.ProjectileId)}
+              onClick={() => onOpenProjectile(spawn.ProjectileId)}
+            >
+              编辑子弹
+            </button>
+          )}
         </Section>
       ))}
     </>
