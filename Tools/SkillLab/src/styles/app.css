@@ -1660,6 +1660,21 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.ide-transport .play-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+  font-size: 12px;
+  margin: 0;
+}
+
+.ide-transport .play-speed select {
+  min-width: 4.2rem;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
 .ide-toolbar-actions {
   display: flex;
   align-items: center;

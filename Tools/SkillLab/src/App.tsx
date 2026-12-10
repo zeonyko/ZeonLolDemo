@@ -44,6 +44,7 @@ export default function App() {
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [loopPlay, setLoopPlay] = useState(false)
+  const [playSpeed, setPlaySpeed] = useState(1)
   const [library, setLibrary] = useState(() => loadLibraryState(catalog))
   const [layout, setLayout] = useState<EditorLayoutState>(() =>
     loadEditorLayout(),
@@ -65,7 +66,12 @@ export default function App() {
   const aftermathRafRef = useRef<number | null>(null)
   const lastTsRef = useRef<number | null>(null)
   const lastAftermathTsRef = useRef<number | null>(null)
+  const playSpeedRef = useRef(playSpeed)
   const [, bumpHistory] = useState(0)
+
+  useEffect(() => {
+    playSpeedRef.current = playSpeed
+  }, [playSpeed])
 
   const source = useMemo(
     () => catalog.find((s) => s.id === selectedId) ?? null,
@@ -181,7 +187,7 @@ export default function App() {
     clearAftermath()
     const tick = (ts: number) => {
       if (lastTsRef.current == null) lastTsRef.current = ts
-      const dt = (ts - lastTsRef.current) / 1000
+      const dt = ((ts - lastTsRef.current) / 1000) * playSpeedRef.current
       lastTsRef.current = ts
       setTime((prev) => {
         const next = prev + dt
@@ -213,7 +219,8 @@ export default function App() {
     }
     const tick = (ts: number) => {
       if (lastAftermathTsRef.current == null) lastAftermathTsRef.current = ts
-      const dt = (ts - lastAftermathTsRef.current) / 1000
+      const dt =
+        ((ts - lastAftermathTsRef.current) / 1000) * playSpeedRef.current
       lastAftermathTsRef.current = ts
       setAftermath((prev) => prev + dt)
       aftermathRafRef.current = requestAnimationFrame(tick)
@@ -515,6 +522,21 @@ export default function App() {
           >
             循环
           </button>
+          <label className="play-speed" title="播放 / 余波共用倍速">
+            <span>倍速</span>
+            <select
+              value={playSpeed}
+              onChange={(e) => setPlaySpeed(Number(e.target.value))}
+            >
+              <option value={0.25}>0.25×</option>
+              <option value={0.5}>0.5×</option>
+              <option value={0.75}>0.75×</option>
+              <option value={1}>1×</option>
+              <option value={1.5}>1.5×</option>
+              <option value={2}>2×</option>
+              <option value={3}>3×</option>
+            </select>
+          </label>
           <span className="time-readout">
             {time.toFixed(3)}s / {duration.toFixed(2)}s
             {aftermathActive
