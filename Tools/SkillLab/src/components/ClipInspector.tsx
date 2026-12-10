@@ -15,187 +15,159 @@ import type {
 } from '../types/skill'
 import { SHAPE_TYPE_LABELS } from '../types/skill'
 
-interface Props {
+interface BodyProps {
   file: SkillConfigFile
   selected: ClipRef | null
   onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
-  collapsed?: boolean
-  onToggleCollapse?: () => void
 }
 
-export function ClipInspector({
+/** Clip 属性表单本体（嵌在 PropertyDock 的 Clip 页签内） */
+export function ClipInspectorBody({
   file,
   selected,
   onPatchClip,
   onPatchLogic,
-  collapsed,
-  onToggleCollapse,
-}: Props) {
-  if (collapsed) {
-    return (
-      <div className="inspector-dock collapsed">
-        <button type="button" className="dock-expand" onClick={onToggleCollapse}>
-          Clip
-        </button>
-      </div>
-    )
-  }
-
+}: BodyProps) {
   const clip = selected ? resolveClip(file, selected) : null
   const category = clip && selected ? categorizeClip(clip, selected.side) : null
   const editKind = clip && selected ? clipEditKind(clip, selected.side) : null
 
+  if (!clip || !selected) {
+    return (
+      <div className="empty-soft">
+        在时间轴选中 Clip 后，在此编辑时间与执行参数。也可切到「技能配置」改目标/冷却等固定项。
+      </div>
+    )
+  }
+
   return (
-    <div className="inspector-dock">
-      <div className="inspector-dock-head">
-        <div>
-          <div className="panel-kicker">Clip 属性检查器</div>
-          <div className="inspector-dock-title">
-            {clip
-              ? `${clip.Key || 'Clip'}${clip.Param ? ` · ${clip.Param}` : ''}`
-              : '未选中 Clip'}
-          </div>
-          {category && editKind && (
-            <div className="inspector-badges" style={{ marginTop: 6 }}>
-              <span className="badge">{clipCategoryLabel(category)}</span>
-              <span className="badge accent">{clipEditKindLabel(editKind)}</span>
-            </div>
-          )}
+    <>
+      <div className="clip-inspect-title">
+        <div className="inspector-dock-title">
+          {clip.Key || 'Clip'}
+          {clip.Param ? ` · ${clip.Param}` : ''}
         </div>
-        {onToggleCollapse && (
-          <button type="button" className="ghost" onClick={onToggleCollapse}>
-            收起
-          </button>
-        )}
-      </div>
-
-      <div className="inspector-dock-body">
-        {!clip || !selected ? (
-          <div className="empty-soft">
-            在时间轴选中 Clip 后，在此编辑时间与执行参数。技能目标/冷却等请用顶部「技能基础配置」。
+        {category && editKind && (
+          <div className="inspector-badges" style={{ marginTop: 6 }}>
+            <span className="badge">{clipCategoryLabel(category)}</span>
+            <span className="badge accent">{clipEditKindLabel(editKind)}</span>
           </div>
-        ) : (
-          <>
-            <Section title="基础信息">
-              <div className="field-grid">
-                <div className="field">
-                  <label>Key</label>
-                  <input
-                    value={clip.Key}
-                    onChange={(e) =>
-                      onPatchClip(selected, { Key: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="field">
-                  <label>Track</label>
-                  <input
-                    type="number"
-                    value={clip.Track}
-                    onChange={(e) =>
-                      onPatchClip(selected, { Track: Number(e.target.value) })
-                    }
-                  />
-                </div>
-                <div className="field full">
-                  <label>Param</label>
-                  <input
-                    value={clip.Param}
-                    onChange={(e) =>
-                      onPatchClip(selected, { Param: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-            </Section>
-
-            <Section title="时间参数">
-              <div className="field-grid">
-                <div className="field">
-                  <label>开始时间</label>
-                  <input
-                    type="number"
-                    step="0.001"
-                    value={clip.Time}
-                    onChange={(e) =>
-                      onPatchClip(selected, { Time: Number(e.target.value) })
-                    }
-                  />
-                </div>
-                <div className="field">
-                  <label>
-                    {editKind === 'marker' ? '时长（Marker 可接近 0）' : '时长'}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.001"
-                    value={clip.Duration}
-                    onChange={(e) =>
-                      onPatchClip(selected, {
-                        Duration: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div className="field full">
-                  <label>结束时间</label>
-                  <input
-                    readOnly
-                    value={(clip.Time + (clip.Duration || 0)).toFixed(3)}
-                  />
-                </div>
-              </div>
-            </Section>
-
-            {category === 'hit' && selected.side === 'logic' && (
-              <HitParams
-                file={file}
-                clipIndex={selected.index}
-                onPatchLogic={onPatchLogic}
-              />
-            )}
-
-            {category === 'movement' && selected.side === 'logic' && (
-              <MovementParams
-                clip={clip}
-                clipRef={selected}
-                onPatchClip={onPatchClip}
-              />
-            )}
-
-            {(category === 'vfx' ||
-              category === 'audio' ||
-              category === 'animation' ||
-              category === 'camera') && (
-              <Section title="表现提示">
-                <p className="hint">
-                  表现轨只改时刻与 Key/Param；模块资源名写在 Param。时间调度由 Timeline
-                  负责，不改变技能 JSON Schema。
-                </p>
-              </Section>
-            )}
-
-            <details className="inspect-advanced">
-              <summary>条件触发（预留）</summary>
-              <p className="hint">
-                第一版保留字段位：后续可挂「命中时 / 未命中时 / 状态旗标」等条件，不恢复节点图。
-              </p>
-              <div className="field-grid">
-                <div className="field full">
-                  <label>执行条件</label>
-                  <select disabled defaultValue="none">
-                    <option value="none">无条件执行</option>
-                    <option value="onHit">命中目标时</option>
-                    <option value="onMiss">未命中时</option>
-                  </select>
-                </div>
-              </div>
-            </details>
-          </>
         )}
       </div>
-    </div>
+
+      <Section title="基础信息">
+        <div className="field-grid">
+          <div className="field">
+            <label>Key</label>
+            <input
+              value={clip.Key}
+              onChange={(e) => onPatchClip(selected, { Key: e.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label>Track</label>
+            <input
+              type="number"
+              value={clip.Track}
+              onChange={(e) =>
+                onPatchClip(selected, { Track: Number(e.target.value) })
+              }
+            />
+          </div>
+          <div className="field full">
+            <label>Param</label>
+            <input
+              value={clip.Param}
+              onChange={(e) =>
+                onPatchClip(selected, { Param: e.target.value })
+              }
+            />
+          </div>
+        </div>
+      </Section>
+
+      <Section title="时间参数">
+        <div className="field-grid">
+          <div className="field">
+            <label>开始时间</label>
+            <input
+              type="number"
+              step="0.001"
+              value={clip.Time}
+              onChange={(e) =>
+                onPatchClip(selected, { Time: Number(e.target.value) })
+              }
+            />
+          </div>
+          <div className="field">
+            <label>
+              {editKind === 'marker' ? '时长（Marker 可接近 0）' : '时长'}
+            </label>
+            <input
+              type="number"
+              step="0.001"
+              value={clip.Duration}
+              onChange={(e) =>
+                onPatchClip(selected, { Duration: Number(e.target.value) })
+              }
+            />
+          </div>
+          <div className="field full">
+            <label>结束时间</label>
+            <input
+              readOnly
+              value={(clip.Time + (clip.Duration || 0)).toFixed(3)}
+            />
+          </div>
+        </div>
+      </Section>
+
+      {category === 'hit' && selected.side === 'logic' && (
+        <HitParams
+          file={file}
+          clipIndex={selected.index}
+          onPatchLogic={onPatchLogic}
+        />
+      )}
+
+      {category === 'movement' && selected.side === 'logic' && (
+        <MovementParams
+          clip={clip}
+          clipRef={selected}
+          onPatchClip={onPatchClip}
+        />
+      )}
+
+      {(category === 'vfx' ||
+        category === 'audio' ||
+        category === 'animation' ||
+        category === 'camera') && (
+        <Section title="表现提示">
+          <p className="hint">
+            表现轨只改时刻与 Key/Param；模块资源名写在 Param。时间调度由 Timeline
+            负责，不改变技能 JSON Schema。
+          </p>
+        </Section>
+      )}
+
+      <details className="inspect-advanced">
+        <summary>条件触发（预留）</summary>
+        <p className="hint">
+          第一版保留字段位：后续可挂「命中时 / 未命中时 / 状态旗标」等条件，不恢复节点图。
+        </p>
+        <div className="field-grid">
+          <div className="field full">
+            <label>执行条件</label>
+            <select disabled defaultValue="none">
+              <option value="none">无条件执行</option>
+              <option value="onHit">命中目标时</option>
+              <option value="onMiss">未命中时</option>
+            </select>
+          </div>
+        </div>
+      </details>
+    </>
   )
 }
 

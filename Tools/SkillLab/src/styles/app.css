@@ -1813,53 +1813,55 @@ button:disabled {
   flex-direction: column;
 }
 
-.skill-settings {
-  flex: 0 0 auto;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
-}
-
-.skill-settings-toggle {
-  width: 100%;
-  display: flex;
+.property-dock-head {
   align-items: center;
-  gap: 10px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  padding: 8px 12px;
-  text-align: left;
 }
 
-.skill-settings-toggle:hover {
-  background: var(--bg-hover);
+.property-tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
 }
 
-.skill-settings-chevron {
-  margin-left: auto;
-  color: var(--text-faint);
+.property-tabs button {
+  position: relative;
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
-.skill-settings-body {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  padding: 0 12px 12px;
+.property-tabs button.active {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--accent);
 }
 
-.settings-block {
-  background: var(--bg);
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
-  padding: 10px;
+.tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
 }
 
-.settings-block h4 {
-  margin: 0 0 8px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.skill-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-summary {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent-dim) 50%, var(--bg));
   color: var(--text-dim);
+  font-size: 12px;
+}
+
+.clip-inspect-title {
+  margin-bottom: 10px;
 }
 
 .ide-timeline-main {

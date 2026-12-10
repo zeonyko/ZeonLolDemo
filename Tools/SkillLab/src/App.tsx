@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ClipInspector } from './components/ClipInspector'
 import { EventLog } from './components/EventLog'
 import { Preview2D } from './components/Preview2D'
+import { PropertyDock } from './components/PropertyDock'
 import { SkillLibrary } from './components/SkillLibrary'
-import { SkillSettings } from './components/SkillSettings'
 import { Splitter } from './components/SplitPane'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
@@ -375,17 +374,6 @@ export default function App() {
 
         <div className="ide-center">
           {!layout.debugMaximized && (
-            <SkillSettings
-              file={draft}
-              collapsed={layout.settingsCollapsed}
-              onToggle={() =>
-                patchLayout({ settingsCollapsed: !layout.settingsCollapsed })
-              }
-              onPatchLogic={patchLogic}
-            />
-          )}
-
-          {!layout.debugMaximized && (
             <div className="ide-timeline-main">
               <div className="ide-panel-head">
                 <span>技能时间轴 · 核心编辑区</span>
@@ -551,7 +539,7 @@ export default function App() {
         />
 
         <aside style={{ width: inspectorW }} className="ide-inspector">
-          <ClipInspector
+          <PropertyDock
             file={draft}
             selected={selectedClip}
             onPatchClip={patchClip}
