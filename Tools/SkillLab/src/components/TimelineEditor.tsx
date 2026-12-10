@@ -26,9 +26,6 @@ interface Props {
   showPresentation: boolean
   snapEnabled: boolean
   snapStep: number
-  playing: boolean
-  onTogglePlay: () => void
-  onStop: () => void
   onSeek: (time: number) => void
   onSelect: (ref: ClipRef | null) => void
   onMoveClip: (ref: ClipRef, nextTime: number) => void
@@ -71,9 +68,6 @@ export function TimelineEditor({
   showPresentation,
   snapEnabled,
   snapStep,
-  playing,
-  onTogglePlay,
-  onStop,
   onSeek,
   onSelect,
   onMoveClip,
@@ -394,18 +388,6 @@ export function TimelineEditor({
   return (
     <div className="timeline-shell">
       <div className="timeline-toolbar-bar">
-        <div className="timeline-transport">
-          <button type="button" className="primary" onClick={onTogglePlay}>
-            {playing ? '暂停' : '播放'}
-          </button>
-          <button type="button" onClick={onStop}>
-            停到开头
-          </button>
-          <span className="time-readout">
-            {time.toFixed(3)}s / {duration.toFixed(2)}s
-          </span>
-        </div>
-
         <div className="timeline-edit-actions">
           <div className="add-clip-wrap">
             <button

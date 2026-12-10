@@ -380,6 +380,38 @@ export default function App() {
           <span className="ide-skill-name">{draft.Logic.Name}</span>
           <span className="pill">{source.fileName}</span>
         </div>
+        <div className="ide-transport" title="时间轴 / 场景预览共用">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              if (time >= duration) setTime(0)
+              setPlaying((p) => !p)
+            }}
+          >
+            {playing ? '暂停' : '播放'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPlaying(false)
+              setTime(0)
+            }}
+          >
+            停到开头
+          </button>
+          <button
+            type="button"
+            className={loopPlay ? 'primary' : undefined}
+            title="循环播放"
+            onClick={() => setLoopPlay((v) => !v)}
+          >
+            循环
+          </button>
+          <span className="time-readout">
+            {time.toFixed(3)}s / {duration.toFixed(2)}s
+          </span>
+        </div>
         <div className="ide-toolbar-actions">
           <button
             type="button"
@@ -492,15 +524,6 @@ export default function App() {
                 showPresentation={layout.showPresentation}
                 snapEnabled={layout.snapEnabled}
                 snapStep={layout.snapStep}
-                playing={playing}
-                onTogglePlay={() => {
-                  if (time >= duration) setTime(0)
-                  setPlaying((p) => !p)
-                }}
-                onStop={() => {
-                  setPlaying(false)
-                  setTime(0)
-                }}
                 onSeek={(t) => {
                   setPlaying(false)
                   setTime(t)
@@ -566,39 +589,10 @@ export default function App() {
                   调试信息
                 </button>
               </div>
-              <div className="ide-debug-transport">
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => {
-                    if (time >= duration) setTime(0)
-                    setPlaying((p) => !p)
-                  }}
-                >
-                  {playing ? '暂停' : '播放'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlaying(false)
-                    setTime(0)
-                  }}
-                >
-                  停到开头
-                </button>
-                <button
-                  type="button"
-                  className={loopPlay ? 'primary' : undefined}
-                  title="循环播放"
-                  onClick={() => setLoopPlay((v) => !v)}
-                >
-                  循环 {loopPlay ? '开' : '关'}
-                </button>
-                <span className="time-readout">
-                  {time.toFixed(3)}s / {duration.toFixed(2)}s
-                </span>
-              </div>
               <div className="ide-debug-actions">
+                <span className="time-readout faint">
+                  {time.toFixed(3)}s
+                </span>
                 <button
                   type="button"
                   className="ghost"

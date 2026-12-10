@@ -1535,11 +1535,15 @@ button:disabled {
   flex: 0 0 var(--header-h);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-elev);
+}
+
+.ide-toolbar .brand {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .ide-skill-name {
@@ -1547,11 +1551,33 @@ button:disabled {
   margin-left: 8px;
 }
 
+.ide-transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0 10px;
+  border-left: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
+}
+
+.ide-transport .time-readout {
+  min-width: 7.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .ide-toolbar-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+
+.ide-debug-actions .time-readout.faint {
+  color: var(--text-faint);
+  font-size: 11px;
 }
 
 .toolbar-check {
