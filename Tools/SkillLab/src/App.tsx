@@ -1,20 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventLog } from './components/EventLog'
-import { ModuleWorkbench } from './components/ModuleWorkbench'
-import { PipelineCanvas } from './components/PipelineCanvas'
 import { Preview2D } from './components/Preview2D'
+import { SkillFlowGraph } from './components/SkillFlowGraph'
 import { SkillLibrary } from './components/SkillLibrary'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
-import type { ProjectileFile } from './data/projectiles'
-import {
-  addModuleToSkill,
-  buildPipelineModules,
-  removeModuleFromSkill,
-  semanticIdForModule,
-  type PipelineModuleKind,
-} from './lib/pipeline'
+import { buildFlowGraph, type FlowNode } from './lib/pipeline'
 import { buildPlayback, eventsUpTo } from './sim/playback'
 import {
   buildSandboxModel,
@@ -38,12 +30,7 @@ export default function App() {
   )
   const [draft, setDraft] = useState<SkillConfigFile | null>(null)
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
-  const [selectedModule, setSelectedModule] =
-    useState<PipelineModuleKind>('target')
-  const [timelineOpen, setTimelineOpen] = useState(false)
-  const [projectileDrafts, setProjectileDrafts] = useState<
-    Record<number, ProjectileFile>
-  >({})
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>('target')
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [showPresentation, setShowPresentation] = useState(false)
@@ -70,8 +57,7 @@ export default function App() {
     }
     const next = cloneSkill(source.file)
     setDraft(next)
-    const modules = buildPipelineModules(next)
-    setSelectedModule(modules.includes('judgment') ? 'judgment' : 'target')
+    setSelectedNodeId('target')
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
@@ -170,28 +156,22 @@ export default function App() {
     if (!source) return
     const next = cloneSkill(source.file)
     setDraft(next)
-    setSelectedModule('target')
+    setSelectedNodeId('target')
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
-    setProjectileDrafts({})
   }
 
-  function addModule(kind: PipelineModuleKind) {
-    setDraft((prev) => {
-      if (!prev) return prev
-      return addModuleToSkill(prev, kind)
-    })
-    setSelectedModule(kind)
-  }
-
-  function removeModule(kind: PipelineModuleKind) {
-    setDraft((prev) => {
-      if (!prev) return prev
-      return removeModuleFromSkill(prev, kind)
-    })
-    setSelectedModule((cur) => (cur === kind ? 'target' : cur))
+  function selectFlowNode(node: FlowNode) {
+    setSelectedNodeId(node.id)
+    if (node.clipRef) {
+      setSelectedClip(node.clipRef)
+      if (node.time != null) {
+        setPlaying(false)
+        setTime(node.time)
+      }
+    }
   }
 
   if (!draft || !playbackModel || !sandboxModel || !frame || !source) {
@@ -209,23 +189,18 @@ export default function App() {
   }
 
   const duration = skillDuration(draft)
+  const selectedNode =
+    buildFlowGraph(draft).nodes.find((n) => n.id === selectedNodeId) ?? null
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">
           <strong>技能实验室</strong>
-          <span>流水线 · {source.fileName}</span>
+          <span>效果链路 · 时间轴 · {source.fileName}</span>
         </div>
         <div className="pill">{draft.Logic.Name}</div>
         <div className="topbar-actions">
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => setTimelineOpen((v) => !v)}
-          >
-            {timelineOpen ? '收起时间轴' : '展开时间轴'}
-          </button>
           <button
             type="button"
             className="ghost"
@@ -252,92 +227,83 @@ export default function App() {
         />
 
         <div className="main-column">
-          <div className="panel pipeline-panel">
-            <PipelineCanvas
+          <div className="panel flow-panel">
+            <SkillFlowGraph
               file={draft}
-              selected={selectedModule}
-              onSelect={setSelectedModule}
-              onAdd={addModule}
-              onRemove={removeModule}
+              selectedId={selectedNodeId}
+              onSelect={selectFlowNode}
+              onChange={setDraft}
+              onPatchLogic={patchLogic}
+              onPatchClip={patchClip}
             />
           </div>
 
-          <div className="panel workbench-panel">
-            <ModuleWorkbench
-              kind={selectedModule}
+          <div className="panel timeline-panel">
+            <div className="panel-title">
+              <span>时间轴 · 调对应帧做什么</span>
+              {selectedNode && (
+                <span className="pill">
+                  链路 · {selectedNode.title}
+                  {selectedNode.time != null
+                    ? ` @ ${selectedNode.time.toFixed(2)}s`
+                    : ''}
+                </span>
+              )}
+            </div>
+            <div className="timeline-toolbar">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  if (time >= duration) setTime(0)
+                  setPlaying((p) => !p)
+                }}
+              >
+                {playing ? '暂停' : '播放'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false)
+                  setTime(0)
+                }}
+              >
+                停到开头
+              </button>
+              <span className="time-readout">
+                {time.toFixed(2)}s / {duration.toFixed(2)}s
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={duration}
+                step={0.01}
+                value={time}
+                onChange={(e) => {
+                  setPlaying(false)
+                  setTime(Number(e.target.value))
+                }}
+                style={{ flex: 1 }}
+              />
+            </div>
+            <TimelineEditor
               file={draft}
-              onPatchLogic={patchLogic}
-              onPatchClip={patchClip}
-              projectileDrafts={projectileDrafts}
-              onProjectileDraft={(id, projFile) =>
-                setProjectileDrafts((prev) => ({ ...prev, [id]: projFile }))
+              time={time}
+              selected={selectedClip}
+              showPresentation={showPresentation}
+              onSeek={(t) => {
+                setPlaying(false)
+                setTime(t)
+              }}
+              onSelect={setSelectedClip}
+              onMoveClip={(ref, nextTime) =>
+                patchClip(ref, { Time: nextTime })
+              }
+              onResizeClip={(ref, nextDuration) =>
+                patchClip(ref, { Duration: nextDuration })
               }
             />
           </div>
-
-          {timelineOpen && (
-            <div className="panel timeline-panel compact-timeline">
-              <div className="panel-title">
-                <span>时间轴（时刻微调）</span>
-                <span className="pill">
-                  当前模块 · {semanticIdForModule(selectedModule)}
-                </span>
-              </div>
-              <div className="timeline-toolbar">
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => {
-                    if (time >= duration) setTime(0)
-                    setPlaying((p) => !p)
-                  }}
-                >
-                  {playing ? '暂停' : '播放'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlaying(false)
-                    setTime(0)
-                  }}
-                >
-                  停到开头
-                </button>
-                <span className="time-readout">
-                  {time.toFixed(2)}s / {duration.toFixed(2)}s
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={duration}
-                  step={0.01}
-                  value={time}
-                  onChange={(e) => {
-                    setPlaying(false)
-                    setTime(Number(e.target.value))
-                  }}
-                  style={{ flex: 1 }}
-                />
-              </div>
-              <TimelineEditor
-                file={draft}
-                time={time}
-                selected={selectedClip}
-                showPresentation={showPresentation}
-                onSeek={(t) => {
-                  setPlaying(false)
-                  setTime(t)
-                }}
-                onSelect={setSelectedClip}
-                onMoveClip={(ref, nextTime) =>
-                  patchClip(ref, { Time: nextTime })
-                }
-                onResizeClip={(ref, nextDuration) =>
-                  patchClip(ref, { Duration: nextDuration })
-                }
-              />
-            </div>
-          )}
 
           <div className="preview-panel">
             <Preview2D

@@ -1,5 +1,5 @@
-import type { SemanticKind, SemanticNode } from './chain'
-import { buildSemanticChain } from './chain'
+import { projectileCatalog } from '../data/projectiles'
+import type { ClipRef, SkillClip, SkillConfigFile } from '../types/skill'
 import {
   defaultAnchor,
   defaultShapeHit,
@@ -8,139 +8,162 @@ import {
   listProjectileSpawns,
   listShapeHits,
 } from './skillMutations'
-import type { SkillConfigFile, SkillClip } from '../types/skill'
-import { projectileCatalog } from '../data/projectiles'
 
-/** 流水线积木：可自由组合的通用模块 */
-export type PipelineModuleKind =
+/** 技能效果图上的节点种类 */
+export type FlowNodeKind =
   | 'target'
   | 'cast'
-  | 'motion'
   | 'judgment'
   | 'projectile'
+  | 'motion'
   | 'area'
   | 'window'
 
-export interface PipelineModuleDef {
-  kind: PipelineModuleKind
+export interface FlowNode {
+  id: string
+  kind: FlowNodeKind
   title: string
-  blurb: string
-  required?: boolean
+  /** 关联逻辑轨 Clip，便于点选同步时间轴 */
+  clipRef?: ClipRef
+  clipIndex?: number
+  shapeIndex?: number
+  spawnIndex?: number
+  areaIndex?: number
+  time?: number
 }
 
-export const PIPELINE_CATALOG: PipelineModuleDef[] = [
-  { kind: 'target', title: '目标选择', blurb: '瞄谁、打谁', required: true },
-  { kind: 'cast', title: '施放规则', blurb: '类型 / CD / 蓝耗', required: true },
-  { kind: 'motion', title: '位移', blurb: '闪现 / 冲刺 / 跳跃' },
-  { kind: 'judgment', title: '判定', blurb: '形状碰撞与伤害' },
-  { kind: 'projectile', title: '投射物', blurb: '发射弹道' },
-  { kind: 'area', title: '区域', blurb: '地面持续区' },
-  { kind: 'window', title: '窗口收招', blurb: '取消 / 接招 / End' },
+export interface FlowEdge {
+  id: string
+  from: string
+  to: string
+}
+
+export type AddableFlowKind = 'judgment' | 'projectile' | 'motion' | 'area' | 'window'
+
+export const ADDABLE_FLOW: Array<{ kind: AddableFlowKind; title: string }> = [
+  { kind: 'judgment', title: '判定节点' },
+  { kind: 'projectile', title: '投射物' },
+  { kind: 'motion', title: '位移' },
+  { kind: 'area', title: '区域' },
+  { kind: 'window', title: '窗口收招' },
 ]
 
-const ORDER: PipelineModuleKind[] = PIPELINE_CATALOG.map((d) => d.kind)
+/** 从技能数据展开为可连线的效果节点（判定体各自独立） */
+export function buildFlowGraph(file: SkillConfigFile): {
+  nodes: FlowNode[]
+  edges: FlowEdge[]
+} {
+  const nodes: FlowNode[] = [
+    { id: 'target', kind: 'target', title: '目标选择' },
+    { id: 'cast', kind: 'cast', title: '施放规则' },
+  ]
 
-export function kindPresent(file: SkillConfigFile, kind: PipelineModuleKind): boolean {
-  const clips = file.Logic.Clips ?? []
-  switch (kind) {
-    case 'target':
-    case 'cast':
-      return true
-    case 'motion':
-      return clips.some(
-        (c) => c.Track === 12 || !!c.Motion || c.Key.startsWith('Commit'),
-      )
-    case 'judgment':
-      return listShapeHits(file).length > 0
-    case 'projectile':
-      return listProjectileSpawns(file).length > 0
-    case 'area':
-      return listAreaSpawns(file).length > 0
-    case 'window':
-      return clips.some(
-        (c) =>
-          c.Track === 13 ||
-          c.Track === 14 ||
-          c.Key === 'AllowCancel' ||
-          c.Key === 'AcceptInput' ||
-          c.Key === 'Recovery' ||
-          c.Key === 'End',
-      )
+  const effectNodes: FlowNode[] = []
+
+  listShapeHits(file).forEach((row, i) => {
+    effectNodes.push({
+      id: `judgment:${row.clipIndex}:${row.shapeIndex}`,
+      kind: 'judgment',
+      title: row.shape.Name?.trim() || `判定节点 ${i + 1}`,
+      clipRef: { side: 'logic', index: row.clipIndex },
+      clipIndex: row.clipIndex,
+      shapeIndex: row.shapeIndex,
+      time: row.time,
+    })
+  })
+
+  listProjectileSpawns(file).forEach((row, i) => {
+    effectNodes.push({
+      id: `projectile:${row.clipIndex}:${row.spawnIndex}`,
+      kind: 'projectile',
+      title: `投射物 ${i + 1}`,
+      clipRef: { side: 'logic', index: row.clipIndex },
+      clipIndex: row.clipIndex,
+      spawnIndex: row.spawnIndex,
+      time: row.time,
+    })
+  })
+
+  listAreaSpawns(file).forEach((row, i) => {
+    effectNodes.push({
+      id: `area:${row.clipIndex}:${row.areaIndex}`,
+      kind: 'area',
+      title: row.area.Name?.trim() || `区域 ${i + 1}`,
+      clipRef: { side: 'logic', index: row.clipIndex },
+      clipIndex: row.clipIndex,
+      areaIndex: row.areaIndex,
+      time: row.time,
+    })
+  })
+
+  ;(file.Logic.Clips ?? []).forEach((clip, index) => {
+    if (clip.Track === 12 || clip.Motion || clip.Key.startsWith('Commit')) {
+      effectNodes.push({
+        id: `motion:${index}`,
+        kind: 'motion',
+        title: clip.Key || '位移',
+        clipRef: { side: 'logic', index },
+        clipIndex: index,
+        time: clip.Time,
+      })
+    }
+  })
+
+  const hasWindow = (file.Logic.Clips ?? []).some(
+    (c) =>
+      c.Track === 13 ||
+      c.Track === 14 ||
+      c.Key === 'AllowCancel' ||
+      c.Key === 'AcceptInput' ||
+      c.Key === 'Recovery' ||
+      c.Key === 'End',
+  )
+  if (hasWindow) {
+    const first = (file.Logic.Clips ?? []).findIndex(
+      (c) =>
+        c.Track === 13 ||
+        c.Track === 14 ||
+        c.Key === 'AllowCancel' ||
+        c.Key === 'AcceptInput' ||
+        c.Key === 'Recovery' ||
+        c.Key === 'End',
+    )
+    effectNodes.push({
+      id: 'window',
+      kind: 'window',
+      title: '窗口收招',
+      clipRef: first >= 0 ? { side: 'logic', index: first } : undefined,
+      clipIndex: first >= 0 ? first : undefined,
+      time: first >= 0 ? file.Logic.Clips[first].Time : undefined,
+    })
   }
+
+  effectNodes.sort((a, b) => (a.time ?? 0) - (b.time ?? 0))
+  nodes.push(...effectNodes)
+
+  const edges: FlowEdge[] = [{ id: 'e-target-cast', from: 'target', to: 'cast' }]
+  if (effectNodes.length > 0) {
+    edges.push({
+      id: 'e-cast-first',
+      from: 'cast',
+      to: effectNodes[0].id,
+    })
+    for (let i = 0; i < effectNodes.length - 1; i++) {
+      edges.push({
+        id: `e-${effectNodes[i].id}-${effectNodes[i + 1].id}`,
+        from: effectNodes[i].id,
+        to: effectNodes[i + 1].id,
+      })
+    }
+  }
+
+  return { nodes, edges }
 }
 
-/** 从技能数据推导当前流水线上的模块（固定阅读顺序） */
-export function buildPipelineModules(file: SkillConfigFile): PipelineModuleKind[] {
-  return ORDER.filter((k) => kindPresent(file, k))
-}
-
-export function pipelineCardSummary(
+export function addFlowNode(
   file: SkillConfigFile,
-  kind: PipelineModuleKind,
-): { subtitle: string; details: string[] } {
-  const node = buildSemanticChain(file).find((n) => mapKind(n.kind) === kind)
-  if (node) return { subtitle: node.subtitle, details: node.details.slice(0, 3) }
-
-  switch (kind) {
-    case 'target':
-      return { subtitle: '未配置', details: [] }
-    case 'cast':
-      return { subtitle: '未配置', details: [] }
-    case 'motion':
-      return { subtitle: '点击配置位移', details: [] }
-    case 'judgment':
-      return { subtitle: '点击添加判定', details: [] }
-    case 'projectile':
-      return { subtitle: '点击添加投射物', details: [] }
-    case 'area':
-      return { subtitle: '点击添加区域', details: [] }
-    case 'window':
-      return { subtitle: '点击添加窗口', details: [] }
-  }
-}
-
-function mapKind(k: SemanticKind): PipelineModuleKind | null {
-  switch (k) {
-    case 'target':
-      return 'target'
-    case 'cast':
-      return 'cast'
-    case 'motion':
-      return 'motion'
-    case 'collision':
-    case 'effect':
-      return 'judgment'
-    case 'projectile':
-      return 'projectile'
-    case 'area':
-      return 'area'
-    case 'window':
-    case 'end':
-      return 'window'
-    default:
-      return null
-  }
-}
-
-export function semanticIdForModule(kind: PipelineModuleKind): string {
-  switch (kind) {
-    case 'judgment':
-      return 'collision'
-    case 'window':
-      return 'window'
-    default:
-      return kind
-  }
-}
-
-/** 往技能里挂上某模块的最小数据，使其出现在流水线 */
-export function addModuleToSkill(
-  file: SkillConfigFile,
-  kind: PipelineModuleKind,
+  kind: AddableFlowKind,
 ): SkillConfigFile {
-  if (kindPresent(file, kind) && (kind === 'target' || kind === 'cast')) {
-    return file
-  }
   const logic = { ...file.Logic, Clips: [...(file.Logic.Clips ?? [])] }
 
   if (kind === 'motion') {
@@ -158,20 +181,42 @@ export function addModuleToSkill(
         CollisionPolicy: 0,
       },
     })
+    return { ...file, Logic: logic }
   }
 
+  if (kind === 'window') {
+    const t = nextTime(logic.Clips)
+    logic.Clips.push(
+      {
+        Time: t,
+        Duration: 0.3,
+        Track: 13,
+        Key: 'AllowCancel',
+        Param: '',
+      },
+      {
+        Time: Number((t + 0.15).toFixed(2)),
+        Duration: 0.05,
+        Track: 10,
+        Key: 'End',
+        Param: '',
+      },
+    )
+    return { ...file, Logic: logic }
+  }
+
+  const { clips, index } = ensureHitClipIndex({ ...file, Logic: logic })
+  logic.Clips = clips
+
   if (kind === 'judgment') {
-    const { clips, index } = ensureHitClipIndex({ ...file, Logic: logic })
-    logic.Clips = clips.map((c, i) => {
+    logic.Clips = logic.Clips.map((c, i) => {
       if (i !== index) return c
-      const shapes = [...(c.Hit?.ShapeHits ?? [])]
-      if (shapes.length === 0) shapes.push(defaultShapeHit())
       return {
         ...c,
         Hit: {
           AttackType: c.Hit?.AttackType ?? '',
           CasterFeedbackType: c.Hit?.CasterFeedbackType ?? '',
-          ShapeHits: shapes,
+          ShapeHits: [...(c.Hit?.ShapeHits ?? []), defaultShapeHit()],
           ProjectileSpawns: [...(c.Hit?.ProjectileSpawns ?? [])],
           AreaSpawns: [...(c.Hit?.AreaSpawns ?? [])],
           CasterBuffs: [...(c.Hit?.CasterBuffs ?? [])],
@@ -183,8 +228,7 @@ export function addModuleToSkill(
 
   if (kind === 'projectile') {
     const pid = projectileCatalog[0]?.id ?? 2105
-    const { clips, index } = ensureHitClipIndex({ ...file, Logic: logic })
-    logic.Clips = clips.map((c, i) => {
+    logic.Clips = logic.Clips.map((c, i) => {
       if (i !== index) return c
       return {
         ...c,
@@ -211,8 +255,7 @@ export function addModuleToSkill(
   }
 
   if (kind === 'area') {
-    const { clips, index } = ensureHitClipIndex({ ...file, Logic: logic })
-    logic.Clips = clips.map((c, i) => {
+    logic.Clips = logic.Clips.map((c, i) => {
       if (i !== index) return c
       return {
         ...c,
@@ -247,70 +290,67 @@ export function addModuleToSkill(
     })
   }
 
-  if (kind === 'window') {
-    const t = nextTime(logic.Clips)
-    logic.Clips.push(
-      {
-        Time: t,
-        Duration: 0.3,
-        Track: 13,
-        Key: 'AllowCancel',
-        Param: '',
-      },
-      {
-        Time: Number((t + 0.15).toFixed(2)),
-        Duration: 0.05,
-        Track: 10,
-        Key: 'End',
-        Param: '',
-      },
-    )
-  }
-
   return { ...file, Logic: logic }
 }
 
-/** 从技能移除某模块相关数据（目标/施放保留字段，只清可选积木） */
-export function removeModuleFromSkill(
+export function removeFlowNode(
   file: SkillConfigFile,
-  kind: PipelineModuleKind,
+  node: FlowNode,
 ): SkillConfigFile {
-  if (kind === 'target' || kind === 'cast') return file
+  if (node.kind === 'target' || node.kind === 'cast') return file
+
   let clips = [...(file.Logic.Clips ?? [])]
 
-  if (kind === 'motion') {
-    clips = clips.filter(
-      (c) => !(c.Track === 12 || c.Motion || c.Key.startsWith('Commit')),
-    )
-  }
-  if (kind === 'judgment') {
-    clips = clips.map((c) => {
-      if (!c.Hit) return c
+  if (node.kind === 'judgment' && node.clipIndex != null && node.shapeIndex != null) {
+    const ci = node.clipIndex
+    const si = node.shapeIndex
+    clips = clips.map((c, i) => {
+      if (i !== ci || !c.Hit) return c
       return {
         ...c,
-        Hit: { ...c.Hit, ShapeHits: [] },
+        Hit: {
+          ...c.Hit,
+          ShapeHits: (c.Hit.ShapeHits ?? []).filter((_, j) => j !== si),
+        },
       }
     })
   }
-  if (kind === 'projectile') {
-    clips = clips.map((c) => {
-      if (!c.Hit) return c
+
+  if (node.kind === 'projectile' && node.clipIndex != null && node.spawnIndex != null) {
+    const ci = node.clipIndex
+    const si = node.spawnIndex
+    clips = clips.map((c, i) => {
+      if (i !== ci || !c.Hit) return c
       return {
         ...c,
-        Hit: { ...c.Hit, ProjectileSpawns: [] },
+        Hit: {
+          ...c.Hit,
+          ProjectileSpawns: (c.Hit.ProjectileSpawns ?? []).filter((_, j) => j !== si),
+        },
       }
     })
   }
-  if (kind === 'area') {
-    clips = clips.map((c) => {
-      if (!c.Hit) return c
+
+  if (node.kind === 'area' && node.clipIndex != null && node.areaIndex != null) {
+    const ci = node.clipIndex
+    const ai = node.areaIndex
+    clips = clips.map((c, i) => {
+      if (i !== ci || !c.Hit) return c
       return {
         ...c,
-        Hit: { ...c.Hit, AreaSpawns: [] },
+        Hit: {
+          ...c.Hit,
+          AreaSpawns: (c.Hit.AreaSpawns ?? []).filter((_, j) => j !== ai),
+        },
       }
     })
   }
-  if (kind === 'window') {
+
+  if (node.kind === 'motion' && node.clipIndex != null) {
+    clips = clips.filter((_, i) => i !== node.clipIndex)
+  }
+
+  if (node.kind === 'window') {
     clips = clips.filter(
       (c) =>
         !(
@@ -324,7 +364,6 @@ export function removeModuleFromSkill(
     )
   }
 
-  // 清掉空 Hit
   clips = clips.map((c) => {
     if (!c.Hit) return c
     const empty =
@@ -334,9 +373,6 @@ export function removeModuleFromSkill(
       !(c.Hit.CasterBuffs?.length) &&
       !(c.Hit.Heal && c.Hit.Heal > 0)
     if (!empty) return c
-    if (c.Key === 'Hit') {
-      return { ...c, Hit: null }
-    }
     return { ...c, Hit: null }
   })
 
@@ -348,12 +384,4 @@ function nextTime(clips: SkillClip[]): number {
   return Number(
     (Math.max(...clips.map((c) => c.Time + (c.Duration || 0))) + 0.05).toFixed(2),
   )
-}
-
-export function toSemanticNode(
-  file: SkillConfigFile,
-  kind: PipelineModuleKind,
-): SemanticNode | null {
-  const id = semanticIdForModule(kind)
-  return buildSemanticChain(file).find((n) => n.id === id) ?? null
 }
