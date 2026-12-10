@@ -1,4 +1,5 @@
 import type { FlowNode } from './pipeline'
+import { presentationTrackTitle } from './pipeline'
 import {
   SHAPE_TYPE_LABELS,
   SKILL_TYPE_LABELS,
@@ -85,6 +86,20 @@ export function nodeSummaryLines(
     }
     case 'window':
       return [{ label: '提示', value: '取消 / 接招 / End' }]
+    case 'presentation': {
+      const clip =
+        node.clipIndex != null
+          ? file.Presentation?.Clips?.[node.clipIndex]
+          : null
+      return [
+        {
+          label: '轨道',
+          value: presentationTrackTitle(clip?.Track ?? node.presentationTrack ?? 2),
+        },
+        { label: 'Key', value: clip?.Key || '—' },
+        { label: 'Param', value: clip?.Param || '—' },
+      ]
+    }
   }
 }
 
@@ -104,6 +119,8 @@ export function kindAccent(kind: FlowNode['kind']): string {
       return '#9b8cff'
     case 'window':
       return '#8fd14f'
+    case 'presentation':
+      return '#c9a227'
   }
 }
 
@@ -123,5 +140,7 @@ export function kindTitle(kind: FlowNode['kind']): string {
       return '区域'
     case 'window':
       return '窗口'
+    case 'presentation':
+      return '表现'
   }
 }

@@ -61,16 +61,18 @@ export function NodeCanvas({
 
   const layoutPositions = useMemo(() => {
     const next: NodePositions = { ...positions }
-    let missing = false
-    nodes.forEach((n, i) => {
+    const logic = nodes.filter((n) => n.kind !== 'presentation')
+    const presentation = nodes.filter((n) => n.kind === 'presentation')
+    logic.forEach((n, i) => {
       if (!next[n.id]) {
-        missing = true
         next[n.id] = { x: 40 + i * (NODE_W + 72), y: 48 }
       }
     })
-    if (missing) {
-      // defer write to avoid render loop — caller persists when we auto-layout
-    }
+    presentation.forEach((n, i) => {
+      if (!next[n.id]) {
+        next[n.id] = { x: 40 + (i + 1) * (NODE_W + 72), y: 220 }
+      }
+    })
     return next
   }, [nodes, positions])
 
@@ -100,7 +102,8 @@ export function NodeCanvas({
           node.kind === 'projectile' ||
           node.kind === 'motion' ||
           node.kind === 'area' ||
-          node.kind === 'window'
+          node.kind === 'window' ||
+          node.kind === 'presentation'
         ) {
           e.preventDefault()
           onChange(addFlowNode(file, node.kind))
@@ -117,11 +120,13 @@ export function NodeCanvas({
 
   function autoLayout() {
     const next: NodePositions = {}
-    nodes.forEach((n, i) => {
-      next[n.id] = {
-        x: 48 + i * (NODE_W + 80),
-        y: 56 + (i % 2) * 12,
-      }
+    const logic = nodes.filter((n) => n.kind !== 'presentation')
+    const presentation = nodes.filter((n) => n.kind === 'presentation')
+    logic.forEach((n, i) => {
+      next[n.id] = { x: 48 + i * (NODE_W + 80), y: 56 }
+    })
+    presentation.forEach((n, i) => {
+      next[n.id] = { x: 48 + (i + 1) * (NODE_W + 80), y: 230 }
     })
     onPositionsChange(next)
     setPan({ x: 24, y: 24 })
@@ -306,7 +311,7 @@ export function NodeCanvas({
             return (
               <div
                 key={node.id}
-                className={`bp-node${selectedId === node.id ? ' selected' : ''}${active ? ' executing' : ''}`}
+                className={`bp-node kind-${node.kind}${selectedId === node.id ? ' selected' : ''}${active ? ' executing' : ''}`}
                 style={{
                   left: pos.x,
                   top: pos.y,

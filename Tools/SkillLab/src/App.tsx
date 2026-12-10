@@ -246,12 +246,25 @@ export default function App() {
 
   function selectClip(ref: ClipRef | null) {
     setSelectedClip(ref)
-    if (!ref || !draft) return
+    if (!ref || !draft) {
+      if (!ref) setSelectedNodeId(null)
+      return
+    }
+    if (ref.side === 'presentation') {
+      patchLayout({ showPresentation: true })
+    }
     const match = flow.nodes.find(
       (n) =>
         n.clipRef?.side === ref.side && n.clipRef.index === ref.index,
     )
-    if (match) setSelectedNodeId(match.id)
+    if (match) {
+      setSelectedNodeId(match.id)
+    } else if (ref.side === 'presentation') {
+      setSelectedNodeId(`presentation:${ref.index}`)
+    } else {
+      // 逻辑轨 Clip 未必对应独立效果节点，仍交给检查器显示 Clip 属性
+      setSelectedNodeId(null)
+    }
   }
 
   useEffect(() => {
@@ -629,6 +642,7 @@ export default function App() {
           <NodeInspector
             file={draft}
             node={selectedNode}
+            selectedClip={selectedClip}
             onPatchLogic={patchLogic}
             onPatchClip={patchClip}
             collapsed={layout.inspectorCollapsed}

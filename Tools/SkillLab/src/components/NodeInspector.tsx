@@ -18,6 +18,7 @@ import { kindTitle } from '../lib/nodeSummary'
 interface Props {
   file: SkillConfigFile
   node: FlowNode | null
+  selectedClip?: ClipRef | null
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
   onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
   collapsed?: boolean
@@ -27,11 +28,39 @@ interface Props {
 export function NodeInspector({
   file,
   node,
+  selectedClip = null,
   onPatchLogic,
   onPatchClip,
   collapsed,
   onToggleCollapse,
 }: Props) {
+  const presentationFromClip =
+    !node &&
+    selectedClip?.side === 'presentation' &&
+    file.Presentation?.Clips?.[selectedClip.index]
+      ? ({
+          id: `presentation:${selectedClip.index}`,
+          kind: 'presentation' as const,
+          title:
+            file.Presentation.Clips[selectedClip.index].Param?.trim() ||
+            file.Presentation.Clips[selectedClip.index].Key ||
+            '表现',
+          clipRef: selectedClip,
+          clipIndex: selectedClip.index,
+          time: file.Presentation.Clips[selectedClip.index].Time,
+          presentationTrack: file.Presentation.Clips[selectedClip.index].Track,
+        } satisfies FlowNode)
+      : null
+
+  const logicClipFromSelection =
+    !node &&
+    selectedClip?.side === 'logic' &&
+    file.Logic.Clips[selectedClip.index]
+      ? selectedClip
+      : null
+
+  const active = node ?? presentationFromClip
+
   if (collapsed) {
     return (
       <div className="inspector-dock collapsed">
@@ -48,7 +77,11 @@ export function NodeInspector({
         <div>
           <div className="panel-kicker">属性检查器</div>
           <div className="inspector-dock-title">
-            {node ? `${kindTitle(node.kind)} · ${node.title}` : '未选中节点'}
+            {active
+              ? `${kindTitle(active.kind)} · ${active.title}`
+              : selectedClip
+                ? `Clip · ${selectedClip.side}:${selectedClip.index}`
+                : '未选中节点'}
           </div>
         </div>
         {onToggleCollapse && (
@@ -59,58 +92,81 @@ export function NodeInspector({
       </div>
 
       <div className="inspector-dock-body">
-        {!node && (
-          <div className="empty-soft">在画布中选中节点后，在此编辑完整参数。</div>
+        {!active && !logicClipFromSelection && (
+          <div className="empty-soft">
+            在画布选中节点，或在时间轴选中 Clip 后，在此编辑参数。
+          </div>
         )}
-        {node?.kind === 'target' && (
+        {active?.kind === 'target' && (
           <TargetInspect file={file} onPatchLogic={onPatchLogic} />
         )}
-        {node?.kind === 'cast' && (
+        {active?.kind === 'cast' && (
           <CastInspect file={file} onPatchLogic={onPatchLogic} />
         )}
-        {node?.kind === 'judgment' &&
-          node.clipIndex != null &&
-          node.shapeIndex != null && (
+        {active?.kind === 'judgment' &&
+          active.clipIndex != null &&
+          active.shapeIndex != null && (
             <JudgmentInspect
               file={file}
-              clipIndex={node.clipIndex}
-              shapeIndex={node.shapeIndex}
+              clipIndex={active.clipIndex}
+              shapeIndex={active.shapeIndex}
               onPatchLogic={onPatchLogic}
             />
           )}
-        {node?.kind === 'projectile' &&
-          node.clipIndex != null &&
-          node.spawnIndex != null && (
+        {active?.kind === 'projectile' &&
+          active.clipIndex != null &&
+          active.spawnIndex != null && (
             <ProjectileInspect
               file={file}
-              clipIndex={node.clipIndex}
-              spawnIndex={node.spawnIndex}
+              clipIndex={active.clipIndex}
+              spawnIndex={active.spawnIndex}
               onPatchLogic={onPatchLogic}
             />
           )}
-        {node?.kind === 'motion' && node.clipIndex != null && (
+        {active?.kind === 'motion' && active.clipIndex != null && (
           <MotionInspect
             file={file}
-            clipIndex={node.clipIndex}
+            clipIndex={active.clipIndex}
             onPatchClip={onPatchClip}
           />
         )}
-        {node?.kind === 'area' &&
-          node.clipIndex != null &&
-          node.areaIndex != null && (
+        {active?.kind === 'area' &&
+          active.clipIndex != null &&
+          active.areaIndex != null && (
             <AreaInspect
               file={file}
-              clipIndex={node.clipIndex}
-              areaIndex={node.areaIndex}
+              clipIndex={active.clipIndex}
+              areaIndex={active.areaIndex}
               onPatchLogic={onPatchLogic}
             />
           )}
-        {node?.kind === 'window' && (
+        {active?.kind === 'window' && (
           <div className="inspect-section">
             <p className="hint">
               窗口 Clip（AllowCancel / AcceptInput / End）的时刻请在时间轴调整；此节点仅作链路标记。
             </p>
+            {active.clipRef && (
+              <ClipTimingInspect
+                file={file}
+                clipRef={active.clipRef}
+                onPatchClip={onPatchClip}
+              />
+            )}
           </div>
+        )}
+        {active?.kind === 'presentation' && active.clipIndex != null && (
+          <PresentationInspect
+            file={file}
+            clipIndex={active.clipIndex}
+            onPatchClip={onPatchClip}
+          />
+        )}
+        {logicClipFromSelection && (
+          <ClipTimingInspect
+            file={file}
+            clipRef={logicClipFromSelection}
+            onPatchClip={onPatchClip}
+          />
         )}
       </div>
     </div>
@@ -632,6 +688,137 @@ function AreaInspect({
             }}
           />
         </div>
+      </div>
+    </Section>
+  )
+}
+
+function PresentationInspect({
+  file,
+  clipIndex,
+  onPatchClip,
+}: {
+  file: SkillConfigFile
+  clipIndex: number
+  onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
+}) {
+  const clip = file.Presentation?.Clips?.[clipIndex]
+  if (!clip) return <div className="empty-soft">表现 Clip 缺失</div>
+  const ref: ClipRef = { side: 'presentation', index: clipIndex }
+
+  return (
+    <>
+      <Section title="表现 Clip">
+        <div className="field-grid">
+          <div className="field">
+            <label>轨道</label>
+            <select
+              value={clip.Track}
+              onChange={(e) =>
+                onPatchClip(ref, { Track: Number(e.target.value) })
+              }
+            >
+              <option value={0}>0 · 动画</option>
+              <option value={1}>1 · 音频</option>
+              <option value={2}>2 · 特效</option>
+              <option value={3}>3 · 镜头</option>
+              <option value={4}>4 · 顿帧</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Key</label>
+            <input
+              value={clip.Key}
+              onChange={(e) => onPatchClip(ref, { Key: e.target.value })}
+            />
+          </div>
+          <div className="field full">
+            <label>Param</label>
+            <input
+              value={clip.Param}
+              onChange={(e) => onPatchClip(ref, { Param: e.target.value })}
+            />
+          </div>
+        </div>
+      </Section>
+      <ClipTimingInspect file={file} clipRef={ref} onPatchClip={onPatchClip} />
+    </>
+  )
+}
+
+function ClipTimingInspect({
+  file,
+  clipRef,
+  onPatchClip,
+}: {
+  file: SkillConfigFile
+  clipRef: ClipRef
+  onPatchClip: (ref: ClipRef, patch: Partial<SkillClip>) => void
+}) {
+  const clip =
+    clipRef.side === 'logic'
+      ? file.Logic.Clips[clipRef.index]
+      : file.Presentation?.Clips?.[clipRef.index]
+  if (!clip) return null
+  return (
+    <Section title="时间">
+      <div className="field-grid">
+        <div className="field">
+          <label>开始时间</label>
+          <input
+            type="number"
+            step="0.001"
+            value={clip.Time}
+            onChange={(e) =>
+              onPatchClip(clipRef, { Time: Number(e.target.value) })
+            }
+          />
+        </div>
+        <div className="field">
+          <label>时长</label>
+          <input
+            type="number"
+            step="0.001"
+            value={clip.Duration}
+            onChange={(e) =>
+              onPatchClip(clipRef, { Duration: Number(e.target.value) })
+            }
+          />
+        </div>
+        {clipRef.side === 'logic' && (
+          <div className="field">
+            <label>Track</label>
+            <input
+              type="number"
+              value={clip.Track}
+              onChange={(e) =>
+                onPatchClip(clipRef, { Track: Number(e.target.value) })
+              }
+            />
+          </div>
+        )}
+        {clipRef.side === 'logic' && (
+          <>
+            <div className="field">
+              <label>Key</label>
+              <input
+                value={clip.Key}
+                onChange={(e) =>
+                  onPatchClip(clipRef, { Key: e.target.value })
+                }
+              />
+            </div>
+            <div className="field full">
+              <label>Param</label>
+              <input
+                value={clip.Param}
+                onChange={(e) =>
+                  onPatchClip(clipRef, { Param: e.target.value })
+                }
+              />
+            </div>
+          </>
+        )}
       </div>
     </Section>
   )

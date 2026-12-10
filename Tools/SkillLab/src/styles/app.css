@@ -1588,6 +1588,10 @@ button:disabled {
   outline-offset: 2px;
 }
 
+.bp-node.kind-presentation {
+  border-style: dashed;
+}
+
 .bp-node-titlebar {
   display: flex;
   align-items: center;

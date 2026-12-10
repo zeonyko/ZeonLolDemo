@@ -23,7 +23,7 @@ export const DEFAULT_LAYOUT: EditorLayoutState = {
   inspectorCollapsed: false,
   debugCollapsed: false,
   debugMaximized: false,
-  showPresentation: false,
+  showPresentation: true,
   snapEnabled: true,
   snapStep: 0.05,
 }
