@@ -287,6 +287,8 @@ export default function App() {
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
+    setSandboxFacing(0)
+    setSandboxAutoAim(true)
     bumpHistory((n) => n + 1)
   }
 
