@@ -1861,6 +1861,21 @@ button:disabled {
   border-bottom: 1px solid var(--line-soft);
 }
 
+.preview-overlay-toggles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+.preview-check.dimmed {
+  opacity: 0.45;
+}
+
 .faction-legend.compact {
   padding: 0;
   border: none;

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import {
   FACTION_COLOR,
   FACTION_LABEL,
+  defaultPreviewOverlays,
+  type PreviewOverlayFlags,
   type SandboxFrame,
   type SandboxModel,
   type SandboxUnit,
 } from '../sim/sandbox'
+import { TARGET_TYPE_LABELS } from '../types/skill'
 
 interface Props {
   model: SandboxModel
@@ -48,6 +51,15 @@ export function Preview2D({
   const facingRef = useRef(facing)
   const [selectedId, setSelectedId] = useState<string | null>('caster')
   const [focused, setFocused] = useState(false)
+  const [overlays, setOverlays] = useState<PreviewOverlayFlags>(() =>
+    defaultPreviewOverlays(model),
+  )
+  const overlaysRef = useRef(overlays)
+  overlaysRef.current = overlays
+
+  useEffect(() => {
+    setOverlays(defaultPreviewOverlays(model))
+  }, [model.skillId, model.castRange, model.allowedTargets, model.hasShapeHits, model.hasAreaSpawns, model.hasProjectiles])
 
   unitsRef.current = units
   facingRef.current = facing
@@ -104,59 +116,74 @@ export function Preview2D({
       const caster = frame.units.find((u) => u.id === frame.casterId)
       const casterPos = screenOf(caster?.x ?? 0, caster?.y ?? 0)
 
-      drawCastRange(
-        ctx,
-        casterPos.x,
-        casterPos.y,
-        frame.castRange || model.castRange,
-        scale,
-        frame.facing,
-      )
+      const ov = overlaysRef.current
 
-      for (const area of frame.areas) {
-        const p = screenOf(area.x, area.y)
-        const life =
-          1 -
-          (frame.time - area.bornAt) /
-            Math.max(area.expiresAt - area.bornAt, 0.01)
-        ctx.beginPath()
-        ctx.fillStyle = `rgba(201, 162, 39, ${0.12 + life * 0.16})`
-        ctx.strokeStyle = `rgba(201, 162, 39, ${0.55 + life * 0.35})`
-        ctx.lineWidth = 1.5
-        ctx.arc(p.x, p.y, Math.max(area.radius, 0.3) * scale, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.stroke()
-        ctx.font = '10px IBM Plex Sans, sans-serif'
-        ctx.fillStyle = 'rgba(232, 238, 247, 0.85)'
-        ctx.textAlign = 'center'
-        ctx.fillText(area.name, p.x, p.y - area.radius * scale - 6)
-        ctx.textAlign = 'start'
-      }
-
-      for (const active of frame.activeShapes) {
-        if (!caster) continue
-        const search = active.hit.Anchor?.SearchRadius ?? 0
-        if (search > 0) {
-          ctx.beginPath()
-          ctx.strokeStyle = 'rgba(110, 168, 254, 0.45)'
-          ctx.setLineDash([3, 5])
-          ctx.arc(casterPos.x, casterPos.y, search * scale, 0, Math.PI * 2)
-          ctx.stroke()
-          ctx.setLineDash([])
-        }
-        drawShape(
+      // 施法距离：能否放技能（CastRange），不是判定体
+      if (ov.castRange) {
+        drawCastRange(
           ctx,
-          (x, y) => screenOf(x, y),
-          caster.x,
-          caster.y,
-          frame.facing,
-          active.hit.Shape,
+          casterPos.x,
+          casterPos.y,
+          frame.castRange || model.castRange,
           scale,
+          frame.facing,
         )
       }
 
-      for (const p of frame.projectiles) {
-        drawProjectile(ctx, screenOf, p, scale, frame.time)
+      // 区域：持续场，跟瞬间判定体分开
+      if (ov.areas) {
+        for (const area of frame.areas) {
+          const p = screenOf(area.x, area.y)
+          const life =
+            1 -
+            (frame.time - area.bornAt) /
+              Math.max(area.expiresAt - area.bornAt, 0.01)
+          ctx.beginPath()
+          ctx.fillStyle = `rgba(201, 162, 39, ${0.12 + life * 0.16})`
+          ctx.strokeStyle = `rgba(201, 162, 39, ${0.55 + life * 0.35})`
+          ctx.lineWidth = 1.5
+          ctx.arc(p.x, p.y, Math.max(area.radius, 0.3) * scale, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+          ctx.font = '10px IBM Plex Sans, sans-serif'
+          ctx.fillStyle = 'rgba(232, 238, 247, 0.85)'
+          ctx.textAlign = 'center'
+          ctx.fillText(area.name, p.x, p.y - area.radius * scale - 6)
+          ctx.textAlign = 'start'
+        }
+      }
+
+      // 判定体 / 索敌半径：只在 Hit 时刻出现
+      if (ov.hitShapes || ov.searchRadius) {
+        for (const active of frame.activeShapes) {
+          if (!caster) continue
+          const search = active.hit.Anchor?.SearchRadius ?? 0
+          if (ov.searchRadius && search > 0) {
+            ctx.beginPath()
+            ctx.strokeStyle = 'rgba(110, 168, 254, 0.45)'
+            ctx.setLineDash([3, 5])
+            ctx.arc(casterPos.x, casterPos.y, search * scale, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.setLineDash([])
+          }
+          if (ov.hitShapes) {
+            drawShape(
+              ctx,
+              (x, y) => screenOf(x, y),
+              caster.x,
+              caster.y,
+              frame.facing,
+              active.hit.Shape,
+              scale,
+            )
+          }
+        }
+      }
+
+      if (ov.projectiles) {
+        for (const p of frame.projectiles) {
+          drawProjectile(ctx, screenOf, p, scale, frame.time)
+        }
       }
 
       // 站位幽灵：播放中位移后仍显示你摆的布局点
@@ -196,20 +223,24 @@ export function Preview2D({
         }
       }
 
-      for (const flash of frame.flashes) {
-        drawDamageFloat(ctx, screenOf, flash, frame.time)
+      if (ov.damageFloat) {
+        for (const flash of frame.flashes) {
+          drawDamageFloat(ctx, screenOf, flash, frame.time)
+        }
       }
 
       const range = frame.castRange || model.castRange
       const liveBullets = frame.projectiles.filter((p) => !p.impacted).length
       const deg = ((frame.facing * 180) / Math.PI).toFixed(0)
+      const targetLabel =
+        TARGET_TYPE_LABELS[model.allowedTargets] ?? `T${model.allowedTargets}`
       ctx.fillStyle = 'rgba(11, 14, 19, 0.78)'
-      ctx.fillRect(10, 10, 236, 88)
+      ctx.fillRect(10, 10, 248, 88)
       ctx.strokeStyle = '#2a3444'
-      ctx.strokeRect(10, 10, 236, 88)
+      ctx.strokeRect(10, 10, 248, 88)
       ctx.font = '11px IBM Plex Mono, monospace'
       ctx.fillStyle = '#8b98ab'
-      ctx.fillText(model.name, 18, 28)
+      ctx.fillText(`${model.name} · ${targetLabel}`, 18, 28)
       ctx.fillStyle = '#3dd6c6'
       ctx.fillText(`t = ${frame.time.toFixed(2)}s`, 18, 46)
       ctx.fillStyle = '#e8eef7'
@@ -457,6 +488,7 @@ export function Preview2D({
     onAutoAimChange,
     selectedId,
     autoAim,
+    overlays,
   ])
 
   // WASD 移动选中单位 / QE 旋转施法者朝向
@@ -554,6 +586,12 @@ export function Preview2D({
     setSelectedId('caster')
   }
 
+  function toggleOverlay(key: keyof PreviewOverlayFlags) {
+    setOverlays((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
+
+  const castUseful = model.castRange > 0 && model.allowedTargets !== 0
+
   return (
     <div className="subpanel preview-subpanel">
       <div className="preview-toolbar">
@@ -564,6 +602,66 @@ export function Preview2D({
               {FACTION_LABEL[f]}
             </span>
           ))}
+        </div>
+        <div className="preview-overlay-toggles" title="按技能语义分层显示">
+          <label
+            className={`preview-check${castUseful ? '' : ' dimmed'}`}
+            title="CastRange：能不能放出去。自身技 / 射程0 默认关"
+          >
+            <input
+              type="checkbox"
+              checked={overlays.castRange}
+              onChange={() => toggleOverlay('castRange')}
+            />
+            施法距离
+          </label>
+          <label
+            className={`preview-check${model.hasShapeHits ? '' : ' dimmed'}`}
+            title="ShapeHits：Hit 时刻打谁/打哪里，跟施法圈不是一回事"
+          >
+            <input
+              type="checkbox"
+              checked={overlays.hitShapes}
+              disabled={!model.hasShapeHits}
+              onChange={() => toggleOverlay('hitShapes')}
+            />
+            判定体
+          </label>
+          <label
+            className={`preview-check${model.hasAreaSpawns ? '' : ' dimmed'}`}
+            title="AreaSpawns：持续场"
+          >
+            <input
+              type="checkbox"
+              checked={overlays.areas}
+              disabled={!model.hasAreaSpawns}
+              onChange={() => toggleOverlay('areas')}
+            />
+            区域
+          </label>
+          <label
+            className={`preview-check${model.hasProjectiles ? '' : ' dimmed'}`}
+            title="ProjectileSpawns：飞行子弹"
+          >
+            <input
+              type="checkbox"
+              checked={overlays.projectiles}
+              disabled={!model.hasProjectiles}
+              onChange={() => toggleOverlay('projectiles')}
+            />
+            子弹
+          </label>
+          <label
+            className="preview-check"
+            title="命中结算后的掉血飘字"
+          >
+            <input
+              type="checkbox"
+              checked={overlays.damageFloat}
+              onChange={() => toggleOverlay('damageFloat')}
+            />
+            命中飘字
+          </label>
         </div>
         <label className="preview-check">
           <input
@@ -596,7 +694,7 @@ export function Preview2D({
           重置站位
         </button>
         <span className="legend-tip">
-          点地移动 · 右键瞄准 · 滚轮缩放 · 中键平移
+          青绿=施法 · 橙块=判定 · 金圈=区域 · 飘字=命中
           {playing ? ' · 播放中布局锁定' : ''}
         </span>
       </div>

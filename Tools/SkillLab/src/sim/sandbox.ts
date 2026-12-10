@@ -85,10 +85,45 @@ export interface SandboxFrame {
 export interface SandboxModel {
   duration: number
   castRange: number
+  /** 0 自身 / 1 单体 / 2 落点 / 3 方向 */
+  allowedTargets: number
   name: string
   skillId: number
   logicClips: Array<SkillClip & { index: number }>
   baseUnits: SandboxUnit[]
+  hasShapeHits: boolean
+  hasAreaSpawns: boolean
+  hasProjectiles: boolean
+}
+
+/** 预览图层：语义不同，默认按技能内容开关 */
+export interface PreviewOverlayFlags {
+  castRange: boolean
+  hitShapes: boolean
+  searchRadius: boolean
+  areas: boolean
+  projectiles: boolean
+  damageFloat: boolean
+}
+
+export function defaultPreviewOverlays(
+  model: Pick<
+    SandboxModel,
+    'castRange' | 'allowedTargets' | 'hasShapeHits' | 'hasAreaSpawns' | 'hasProjectiles'
+  >,
+): PreviewOverlayFlags {
+  // 自身技通常不需要施法圈；CastRange<=0 也不画
+  const castRangeUseful =
+    model.castRange > 0 && model.allowedTargets !== 0
+  return {
+    castRange: castRangeUseful,
+    hitShapes: model.hasShapeHits,
+    searchRadius: model.hasShapeHits,
+    areas: model.hasAreaSpawns,
+    projectiles: model.hasProjectiles,
+    damageFloat:
+      model.hasShapeHits || model.hasAreaSpawns || model.hasProjectiles,
+  }
 }
 
 export const FACTION_LABEL: Record<Faction, string> = {
@@ -125,13 +160,21 @@ export function defaultSandboxUnits(): SandboxUnit[] {
 }
 
 export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
+  const logicClips = (file.Logic.Clips ?? []).map((c, index) => ({
+    ...c,
+    index,
+  }))
   return {
     duration: skillDuration(file),
     castRange: file.Logic.CastRange ?? 0,
+    allowedTargets: file.Logic.AllowedTargets ?? 1,
     name: file.Logic.Name,
     skillId: file.Logic.SkillId,
-    logicClips: (file.Logic.Clips ?? []).map((c, index) => ({ ...c, index })),
+    logicClips,
     baseUnits: defaultSandboxUnits(),
+    hasShapeHits: logicClips.some((c) => !!c.Hit?.ShapeHits?.length),
+    hasAreaSpawns: logicClips.some((c) => !!c.Hit?.AreaSpawns?.length),
+    hasProjectiles: logicClips.some((c) => !!c.Hit?.ProjectileSpawns?.length),
   }
 }
 
