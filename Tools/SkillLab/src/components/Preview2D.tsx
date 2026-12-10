@@ -14,6 +14,7 @@ interface Props {
   onUnitsChange: (units: SandboxUnit[]) => void
   facing: number
   autoAim: boolean
+  playing?: boolean
   onFacingChange: (facing: number) => void
   onAutoAimChange: (auto: boolean) => void
 }
@@ -31,6 +32,7 @@ export function Preview2D({
   onUnitsChange,
   facing,
   autoAim,
+  playing = false,
   onFacingChange,
   onAutoAimChange,
 }: Props) {
@@ -157,6 +159,17 @@ export function Preview2D({
         drawProjectile(ctx, screenOf, p, scale, frame.time)
       }
 
+      // 站位幽灵：播放中位移后仍显示你摆的布局点
+      if (frame.time > 0.02) {
+        for (const home of frame.placement) {
+          const live = frame.units.find((u) => u.id === home.id)
+          if (!live) continue
+          if (Math.hypot(live.x - home.x, live.y - home.y) < 0.08) continue
+          const g = screenOf(home.x, home.y)
+          drawPlacementGhost(ctx, g.x, g.y, FACTION_COLOR[home.faction])
+        }
+      }
+
       for (const unit of frame.units) {
         const s = screenOf(unit.x, unit.y)
         const flashing = frame.flashes.some(
@@ -213,6 +226,10 @@ export function Preview2D({
         18,
         82,
       )
+      if (playing) {
+        ctx.fillStyle = 'rgba(61, 214, 198, 0.9)'
+        ctx.fillText('播放中 · 站位布局已锁定保存', 18, h - 14)
+      }
     }
 
     drawRef.current = draw
@@ -305,12 +322,22 @@ export function Preview2D({
         return
       }
 
-      // 点空白：对选中的施法者指定朝向；否则选中施法者
-      if (selectedId === 'caster' || selectedId == null) {
-        setSelectedId('caster')
-        aimToward(sx, sy)
-      } else {
-        setSelectedId(null)
+      // 点空白：把当前选中单位瞬移过去（RTS 点地移动）
+      const moveId = selectedId ?? 'caster'
+      const world = toWorld(sx, sy, canvas.clientWidth, canvas.clientHeight)
+      setSelectedId(moveId)
+      onUnitsChange(
+        unitsRef.current.map((u) =>
+          u.id === moveId ? { ...u, x: world.x, y: world.y } : u,
+        ),
+      )
+      // 施法者点地时顺带朝向落点（仍可右键细调）
+      if (moveId === 'caster' || moveId === frame.casterId) {
+        const caster = unitsRef.current.find((u) => u.id === moveId)
+        if (caster) {
+          onAutoAimChange(false)
+          onFacingChange(Math.atan2(world.y - caster.y, world.x - caster.x))
+        }
       }
     }
 
@@ -505,12 +532,10 @@ export function Preview2D({
 
   function resetSandbox() {
     onUnitsChange(
-      units.map((u) => {
-        const base = model.baseUnits.find((b) => b.id === u.id)
-        return base ? { ...base } : u
-      }),
+      model.baseUnits.map((u) => ({ ...u })),
     )
     onAutoAimChange(true)
+    onFacingChange(0)
     setSelectedId('caster')
   }
 
@@ -526,7 +551,7 @@ export function Preview2D({
           复位视角
         </button>
         <button type="button" className="ghost" onClick={resetSandbox}>
-          复位单位
+          重置站位
         </button>
       </div>
       <div className="preview-control-bar">
@@ -541,12 +566,15 @@ export function Preview2D({
         <button
           type="button"
           className={selectedId === 'caster' ? 'primary' : undefined}
-          onClick={() => setSelectedId('caster')}
+          onClick={() => {
+            setSelectedId('caster')
+            canvasRef.current?.focus()
+          }}
         >
           选中施法者
         </button>
         <span className="legend-tip">
-          左键选中/拖动 · 右键瞄准朝向 · WASD移动 · QE转向 · 滚轮缩放 · 中键平移
+          点单位选中 · 点地面移动 · 右键瞄准 · 拖单位微调 · 滚轮缩放 · 中键平移
         </span>
       </div>
       <div className="faction-legend">
@@ -556,10 +584,17 @@ export function Preview2D({
             {FACTION_LABEL[f]}
           </span>
         ))}
+        {playing && (
+          <span className="legend-tip">播放只读模拟，不会改你的站位布局</span>
+        )}
       </div>
       <div
         className={`preview-canvas-wrap${focused ? ' focused' : ''}`}
         ref={wrapRef}
+        onPointerEnter={() => {
+          canvasRef.current?.focus()
+          setFocused(true)
+        }}
       >
         <canvas
           ref={canvasRef}
@@ -570,6 +605,28 @@ export function Preview2D({
       </div>
     </div>
   )
+}
+
+function drawPlacementGhost(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+) {
+  ctx.beginPath()
+  ctx.strokeStyle = color
+  ctx.globalAlpha = 0.35
+  ctx.setLineDash([3, 3])
+  ctx.arc(x, y, 10, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.globalAlpha = 1
+  ctx.fillStyle = color
+  ctx.globalAlpha = 0.2
+  ctx.beginPath()
+  ctx.arc(x, y, 4, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.globalAlpha = 1
 }
 
 function drawGrid(

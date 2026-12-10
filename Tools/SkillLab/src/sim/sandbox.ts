@@ -69,6 +69,8 @@ export interface SandboxFrame {
   time: number
   duration: number
   units: SandboxUnit[]
+  /** 播放前站位（布局层），用于幽灵标记，播放不会改它 */
+  placement: SandboxUnit[]
   casterId: string
   facing: number
   castRange: number
@@ -133,21 +135,28 @@ export function buildSandboxModel(file: SkillConfigFile): SandboxModel {
   }
 }
 
+/** 相对开场站位位移，不再吸附到世界原点 */
 function applyMotion(
   units: SandboxUnit[],
   casterId: string,
   clip: SkillClip,
+  facing: number,
+  start: { x: number; y: number },
 ): void {
   const distance = clip.Motion?.Distance ?? 0
   if (distance <= 0) return
   const caster = units.find((u) => u.id === casterId)
+  if (!caster) return
   const target = units.find((u) => u.faction === 'enemy')
-  if (!caster || !target) return
-  const dx = target.x - 0
-  const dy = target.y - 0
-  const len = Math.hypot(dx, dy) || 1
-  caster.x = (dx / len) * distance
-  caster.y = (dy / len) * distance
+  let dirX = Math.cos(facing)
+  let dirY = Math.sin(facing)
+  if (target) {
+    dirX = target.x - start.x
+    dirY = target.y - start.y
+  }
+  const len = Math.hypot(dirX, dirY) || 1
+  caster.x = start.x + (dirX / len) * distance
+  caster.y = start.y + (dirY / len) * distance
 }
 
 function estimateDamage(
@@ -215,9 +224,11 @@ export function sampleSandbox(
   facingOverride?: number | null,
 ): SandboxFrame {
   const t = Math.max(0, Math.min(time, model.duration))
-  const units = structuredClone(unitsOverride ?? model.baseUnits)
+  const placement = structuredClone(unitsOverride ?? model.baseUnits)
+  const units = structuredClone(placement)
   const caster = units.find((u) => u.faction === 'self')!
   const casterId = caster.id
+  const casterStart = { x: caster.x, y: caster.y }
   const buffs: AppliedBuff[] = []
   const flashes: HitFlash[] = []
   const activeShapes: ActiveShape[] = []
@@ -235,11 +246,14 @@ export function sampleSandbox(
   } else if (primaryEnemy) {
     facing = Math.atan2(primaryEnemy.y - caster.y, primaryEnemy.x - caster.x)
   }
+  const castFacing = facing
 
   for (const clip of model.logicClips) {
     if (clip.Time > t) continue
     lastKey = clip.Key
-    if (clip.Track === 12 || clip.Motion) applyMotion(units, casterId, clip)
+    if (clip.Track === 12 || clip.Motion) {
+      applyMotion(units, casterId, clip, castFacing, casterStart)
+    }
 
     const liveCaster = units.find((u) => u.id === casterId)!
     if (!useManualFacing && primaryEnemy) {
@@ -398,6 +412,7 @@ export function sampleSandbox(
     time: t,
     duration: model.duration,
     units,
+    placement,
     casterId,
     facing,
     castRange: model.castRange,

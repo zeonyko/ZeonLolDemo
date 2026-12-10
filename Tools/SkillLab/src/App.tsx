@@ -13,6 +13,10 @@ import {
   type EditorLayoutState,
 } from './lib/editorLayout'
 import { SkillHistory } from './lib/history'
+import {
+  loadSandboxLayout,
+  saveSandboxLayout,
+} from './lib/sandboxLayout'
 import { buildPlayback, eventsUpTo } from './sim/playback'
 import {
   buildSandboxModel,
@@ -78,11 +82,22 @@ export default function App() {
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
-    setSandboxUnits(defaultSandboxUnits())
-    setSandboxFacing(0)
-    setSandboxAutoAim(true)
+    // 站位布局按技能记忆，播放不会清空
+    const layout = loadSandboxLayout(source.id)
+    setSandboxUnits(layout.units)
+    setSandboxFacing(layout.facing)
+    setSandboxAutoAim(layout.autoAim)
     bumpHistory((n) => n + 1)
   }, [source])
+
+  useEffect(() => {
+    if (!source) return
+    saveSandboxLayout(source.id, {
+      units: sandboxUnits,
+      facing: sandboxFacing,
+      autoAim: sandboxAutoAim,
+    })
+  }, [source, sandboxUnits, sandboxFacing, sandboxAutoAim])
 
   const playbackModel = useMemo(
     () => (draft ? buildPlayback(draft) : null),
@@ -286,9 +301,10 @@ export default function App() {
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
-    setSandboxUnits(defaultSandboxUnits())
-    setSandboxFacing(0)
-    setSandboxAutoAim(true)
+    const layout = loadSandboxLayout(source.id)
+    setSandboxUnits(layout.units)
+    setSandboxFacing(layout.facing)
+    setSandboxAutoAim(layout.autoAim)
     bumpHistory((n) => n + 1)
   }
 
@@ -583,9 +599,17 @@ export default function App() {
                     model={sandboxModel}
                     frame={frame}
                     units={sandboxUnits}
-                    onUnitsChange={setSandboxUnits}
+                    onUnitsChange={(next) => {
+                      setSandboxUnits(next)
+                      // 改站位时回到开场，避免“播着却看起来没动”
+                      if (playing || time > 0.001) {
+                        setPlaying(false)
+                        setTime(0)
+                      }
+                    }}
                     facing={sandboxAutoAim ? frame.facing : sandboxFacing}
                     autoAim={sandboxAutoAim}
+                    playing={playing}
                     onFacingChange={setSandboxFacing}
                     onAutoAimChange={setSandboxAutoAim}
                   />
