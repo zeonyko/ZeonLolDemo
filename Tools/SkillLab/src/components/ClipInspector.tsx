@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { projectileCatalog } from '../data/projectiles'
 import {
   categorizeClip,
   clipCategoryLabel,
@@ -6,11 +7,18 @@ import {
   clipEditKindLabel,
   resolveClip,
 } from '../lib/clipKinds'
-import { updateHitClip } from '../lib/skillMutations'
+import {
+  defaultAreaSpawn,
+  defaultProjectileSpawn,
+  defaultShapeHit,
+  updateHitClip,
+} from '../lib/skillMutations'
 import type {
   ClipRef,
+  SkillAreaPayload,
   SkillClip,
   SkillConfigFile,
+  SkillHitPayload,
   SkillShapeHitPayload,
 } from '../types/skill'
 import { SHAPE_TYPE_LABELS } from '../types/skill'
@@ -195,35 +203,116 @@ function HitParams({
   clipIndex: number
   onPatchLogic: (patch: Partial<SkillConfigFile['Logic']>) => void
 }) {
-  const shapes = file.Logic.Clips[clipIndex]?.Hit?.ShapeHits ?? []
-  if (!shapes.length) {
-    return (
-      <Section title="判定参数">
-        <p className="hint">此 Hit Clip 尚无 ShapeHits。</p>
-      </Section>
-    )
+  const hit = file.Logic.Clips[clipIndex]?.Hit
+  const shapes = hit?.ShapeHits ?? []
+  const areas = hit?.AreaSpawns ?? []
+  const projectiles = hit?.ProjectileSpawns ?? []
+  const defaultProjectileId = projectileCatalog[0]?.id ?? 0
+
+  function patchHit(mutator: (h: SkillHitPayload) => SkillHitPayload) {
+    onPatchLogic({
+      Clips: updateHitClip(file, clipIndex, mutator),
+    })
   }
 
   function patchShape(
     shapeIndex: number,
     mutator: (s: SkillShapeHitPayload) => SkillShapeHitPayload,
   ) {
-    onPatchLogic({
-      Clips: updateHitClip(file, clipIndex, (hit) => {
-        const list = [...(hit.ShapeHits ?? [])]
-        list[shapeIndex] = mutator(list[shapeIndex])
-        return { ...hit, ShapeHits: list }
-      }),
+    patchHit((h) => {
+      const list = [...(h.ShapeHits ?? [])]
+      list[shapeIndex] = mutator(list[shapeIndex])
+      return { ...h, ShapeHits: list }
+    })
+  }
+
+  function patchArea(
+    areaIndex: number,
+    mutator: (a: SkillAreaPayload) => SkillAreaPayload,
+  ) {
+    patchHit((h) => {
+      const list = [...(h.AreaSpawns ?? [])]
+      list[areaIndex] = mutator(list[areaIndex])
+      return { ...h, AreaSpawns: list }
     })
   }
 
   return (
     <>
+      <Section title="判定内容">
+        <p className="hint">
+          同一 Hit Clip 可挂多个判定体、区域与弹道。预览会按时间轴时刻一并结算。
+        </p>
+        <div className="hit-add-row">
+          <button
+            type="button"
+            className="primary"
+            onClick={() =>
+              patchHit((h) => ({
+                ...h,
+                ShapeHits: [...(h.ShapeHits ?? []), defaultShapeHit()],
+              }))
+            }
+          >
+            + 判定体
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              patchHit((h) => ({
+                ...h,
+                AreaSpawns: [...(h.AreaSpawns ?? []), defaultAreaSpawn()],
+              }))
+            }
+          >
+            + 区域
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              patchHit((h) => ({
+                ...h,
+                ProjectileSpawns: [
+                  ...(h.ProjectileSpawns ?? []),
+                  defaultProjectileSpawn(defaultProjectileId),
+                ],
+              }))
+            }
+          >
+            + 弹道
+          </button>
+        </div>
+        <div className="hit-summary-line">
+          判定体 {shapes.length} · 区域 {areas.length} · 弹道 {projectiles.length}
+        </div>
+      </Section>
+
+      {shapes.length === 0 && areas.length === 0 && projectiles.length === 0 && (
+        <Section title="空判定">
+          <p className="hint">还没有内容，请用上方按钮添加判定体或区域。</p>
+        </Section>
+      )}
+
       {shapes.map((shape, shapeIndex) => (
         <Section
-          key={shapeIndex}
+          key={`shape-${shapeIndex}`}
           title={`判定体 ${shapeIndex + 1}${shape.Name ? ` · ${shape.Name}` : ''}`}
         >
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <span className="hint">ShapeHits[{shapeIndex}]</span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() =>
+                patchHit((h) => ({
+                  ...h,
+                  ShapeHits: (h.ShapeHits ?? []).filter((_, i) => i !== shapeIndex),
+                }))
+              }
+            >
+              删除判定体
+            </button>
+          </div>
           <div className="field-grid">
             <div className="field full">
               <label>名称</label>
@@ -241,7 +330,18 @@ function HitParams({
                 onChange={(e) =>
                   patchShape(shapeIndex, (s) => ({
                     ...s,
-                    Shape: { ...s.Shape!, ShapeType: Number(e.target.value) },
+                    Shape: {
+                      ...(s.Shape ?? {
+                        ShapeType: 0,
+                        SizeX: 2,
+                        SizeY: 1.5,
+                        SizeZ: 0,
+                        OffsetX: 0,
+                        OffsetY: 0,
+                        OffsetZ: 0.5,
+                      }),
+                      ShapeType: Number(e.target.value),
+                    },
                   }))
                 }
               >
@@ -269,7 +369,24 @@ function HitParams({
               </select>
             </div>
             <div className="field">
-              <label>宽</label>
+              <label>最大目标数</label>
+              <input
+                type="number"
+                min={1}
+                value={shape.Anchor?.MaxTargetCount ?? 1}
+                onChange={(e) =>
+                  patchShape(shapeIndex, (s) => ({
+                    ...s,
+                    Anchor: {
+                      ...s.Anchor,
+                      MaxTargetCount: Number(e.target.value),
+                    },
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>宽 / 半径</label>
               <input
                 type="number"
                 step="0.1"
@@ -283,7 +400,7 @@ function HitParams({
               />
             </div>
             <div className="field">
-              <label>高</label>
+              <label>高 / 角度</label>
               <input
                 type="number"
                 step="0.1"
@@ -292,6 +409,34 @@ function HitParams({
                   patchShape(shapeIndex, (s) => ({
                     ...s,
                     Shape: { ...s.Shape!, SizeY: Number(e.target.value) },
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>前向偏移</label>
+              <input
+                type="number"
+                step="0.1"
+                value={shape.Shape?.OffsetZ ?? 0}
+                onChange={(e) =>
+                  patchShape(shapeIndex, (s) => ({
+                    ...s,
+                    Shape: { ...s.Shape!, OffsetZ: Number(e.target.value) },
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>侧向偏移</label>
+              <input
+                type="number"
+                step="0.1"
+                value={shape.Shape?.OffsetX ?? 0}
+                onChange={(e) =>
+                  patchShape(shapeIndex, (s) => ({
+                    ...s,
+                    Shape: { ...s.Shape!, OffsetX: Number(e.target.value) },
                   }))
                 }
               />
@@ -332,6 +477,235 @@ function HitParams({
                   }))
                 }
               />
+            </div>
+          </div>
+        </Section>
+      ))}
+
+      {areas.map((area, areaIndex) => (
+        <Section
+          key={`area-${areaIndex}`}
+          title={`区域 ${areaIndex + 1}${area.Name ? ` · ${area.Name}` : ''}`}
+        >
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <span className="hint">AreaSpawns[{areaIndex}]</span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() =>
+                patchHit((h) => ({
+                  ...h,
+                  AreaSpawns: (h.AreaSpawns ?? []).filter((_, i) => i !== areaIndex),
+                }))
+              }
+            >
+              删除区域
+            </button>
+          </div>
+          <div className="field-grid">
+            <div className="field full">
+              <label>名称</label>
+              <input
+                value={area.Name ?? ''}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({ ...a, Name: e.target.value }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>持续</label>
+              <input
+                type="number"
+                step="0.1"
+                value={area.Duration ?? 0}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    Duration: Number(e.target.value),
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>Tick 间隔</label>
+              <input
+                type="number"
+                step="0.05"
+                value={area.TickInterval ?? 0}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    TickInterval: Number(e.target.value),
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>形状</label>
+              <select
+                value={area.Shape?.ShapeType ?? 1}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    Shape: {
+                      ShapeType: Number(e.target.value),
+                      SizeX: a.Shape?.SizeX ?? 2,
+                      SizeY: a.Shape?.SizeY ?? 2,
+                      SizeZ: a.Shape?.SizeZ ?? 0,
+                      OffsetX: a.Shape?.OffsetX ?? 0,
+                      OffsetY: a.Shape?.OffsetY ?? 0,
+                      OffsetZ: a.Shape?.OffsetZ ?? 0,
+                    },
+                  }))
+                }
+              >
+                {Object.entries(SHAPE_TYPE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label>半径 / 宽</label>
+              <input
+                type="number"
+                step="0.1"
+                value={area.Shape?.SizeX ?? 0}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    Shape: {
+                      ShapeType: a.Shape?.ShapeType ?? 1,
+                      SizeX: Number(e.target.value),
+                      SizeY: a.Shape?.SizeY ?? 2,
+                      SizeZ: a.Shape?.SizeZ ?? 0,
+                      OffsetX: a.Shape?.OffsetX ?? 0,
+                      OffsetY: a.Shape?.OffsetY ?? 0,
+                      OffsetZ: a.Shape?.OffsetZ ?? 0,
+                    },
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>阵营</label>
+              <select
+                value={area.Anchor?.Relation ?? 2}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    Anchor: {
+                      ...(a.Anchor ?? {
+                        SelectorType: 2,
+                        Relation: 2,
+                        SearchRadius: 0,
+                        MaxTargetCount: 99,
+                        PositionOffsetX: 0,
+                        PositionOffsetY: 0,
+                        PositionOffsetZ: 0,
+                        RotationOffsetX: 0,
+                        RotationOffsetY: 0,
+                        RotationOffsetZ: 0,
+                      }),
+                      Relation: Number(e.target.value),
+                    },
+                  }))
+                }
+              >
+                <option value={0}>自身</option>
+                <option value={1}>友军</option>
+                <option value={2}>敌军</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Tick 伤害</label>
+              <input
+                type="number"
+                value={area.TickEffect?.Damage?.BaseDamage ?? 0}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    TickEffect: {
+                      ...a.TickEffect,
+                      Damage: {
+                        BaseDamage: Number(e.target.value),
+                        Coefficient: a.TickEffect?.Damage?.Coefficient ?? 1,
+                        DamageType: a.TickEffect?.Damage?.DamageType ?? 0,
+                      },
+                    },
+                  }))
+                }
+              />
+            </div>
+            <div className="field">
+              <label>替换同名</label>
+              <select
+                value={area.ReplaceSame ? 1 : 0}
+                onChange={(e) =>
+                  patchArea(areaIndex, (a) => ({
+                    ...a,
+                    ReplaceSame: Number(e.target.value) === 1,
+                  }))
+                }
+              >
+                <option value={1}>是</option>
+                <option value={0}>否</option>
+              </select>
+            </div>
+          </div>
+        </Section>
+      ))}
+
+      {projectiles.map((spawn, spawnIndex) => (
+        <Section
+          key={`proj-${spawnIndex}`}
+          title={`弹道 ${spawnIndex + 1} · #${spawn.ProjectileId}`}
+        >
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <span className="hint">ProjectileSpawns[{spawnIndex}]</span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() =>
+                patchHit((h) => ({
+                  ...h,
+                  ProjectileSpawns: (h.ProjectileSpawns ?? []).filter(
+                    (_, i) => i !== spawnIndex,
+                  ),
+                }))
+              }
+            >
+              删除弹道
+            </button>
+          </div>
+          <div className="field-grid">
+            <div className="field full">
+              <label>投射物</label>
+              <select
+                value={spawn.ProjectileId}
+                onChange={(e) =>
+                  patchHit((h) => {
+                    const list = [...(h.ProjectileSpawns ?? [])]
+                    list[spawnIndex] = {
+                      ...list[spawnIndex],
+                      ProjectileId: Number(e.target.value),
+                    }
+                    return { ...h, ProjectileSpawns: list }
+                  })
+                }
+              >
+                {projectileCatalog.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id} · {p.name}
+                  </option>
+                ))}
+                {!projectileCatalog.some((p) => p.id === spawn.ProjectileId) && (
+                  <option value={spawn.ProjectileId}>
+                    {spawn.ProjectileId} ·（未在表中）
+                  </option>
+                )}
+              </select>
             </div>
           </div>
         </Section>

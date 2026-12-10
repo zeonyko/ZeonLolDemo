@@ -47,6 +47,42 @@ export function defaultShapeHit(): SkillShapeHitPayload {
   }
 }
 
+export function defaultAreaSpawn(): SkillAreaPayload {
+  return {
+    Name: '新区域',
+    Anchor: defaultAnchor({ SelectorType: 2, Relation: 2 }),
+    Duration: 3,
+    TickInterval: 0.5,
+    ReplaceSame: true,
+    Shape: {
+      ShapeType: 1,
+      SizeX: 2,
+      SizeY: 2,
+      SizeZ: 0,
+      OffsetX: 0,
+      OffsetY: 0,
+      OffsetZ: 0,
+    },
+    TickEffect: {
+      Damage: { BaseDamage: 0, Coefficient: 1, DamageType: 0 },
+      TargetBuffs: [],
+      KnockbackDistance: 0,
+    },
+  }
+}
+
+export function defaultProjectileSpawn(
+  projectileId = 0,
+): SkillProjectilePayload {
+  return {
+    ProjectileId: projectileId,
+    Anchor: defaultAnchor(),
+    AngleOffsetX: 0,
+    AngleOffsetY: 0,
+    AngleOffsetZ: 0,
+  }
+}
+
 export function ensureHitPayload(clip: SkillClip): SkillHitPayload {
   return {
     AttackType: clip.Hit?.AttackType ?? '',

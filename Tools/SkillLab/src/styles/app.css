@@ -764,6 +764,18 @@ button:disabled {
   outline: none;
 }
 
+.hit-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.hit-summary-line {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
 .event-list {
   margin: 0;
   padding: 0;
