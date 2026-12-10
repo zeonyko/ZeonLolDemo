@@ -211,6 +211,8 @@ export function sampleSandbox(
   time: number,
   baseDamage: number,
   unitsOverride?: SandboxUnit[],
+  /** 手动朝向（弧度）；有值时不再自动朝向敌军 */
+  facingOverride?: number | null,
 ): SandboxFrame {
   const t = Math.max(0, Math.min(time, model.duration))
   const units = structuredClone(unitsOverride ?? model.baseUnits)
@@ -226,7 +228,11 @@ export function sampleSandbox(
   let facing = 0
 
   const primaryEnemy = units.find((u) => u.faction === 'enemy')
-  if (primaryEnemy) {
+  const useManualFacing =
+    facingOverride != null && Number.isFinite(facingOverride)
+  if (useManualFacing) {
+    facing = facingOverride as number
+  } else if (primaryEnemy) {
     facing = Math.atan2(primaryEnemy.y - caster.y, primaryEnemy.x - caster.x)
   }
 
@@ -236,7 +242,7 @@ export function sampleSandbox(
     if (clip.Track === 12 || clip.Motion) applyMotion(units, casterId, clip)
 
     const liveCaster = units.find((u) => u.id === casterId)!
-    if (primaryEnemy) {
+    if (!useManualFacing && primaryEnemy) {
       facing = Math.atan2(
         primaryEnemy.y - liveCaster.y,
         primaryEnemy.x - liveCaster.x,

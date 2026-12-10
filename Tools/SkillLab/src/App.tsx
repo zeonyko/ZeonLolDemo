@@ -48,6 +48,8 @@ export default function App() {
   const [sandboxUnits, setSandboxUnits] = useState<SandboxUnit[]>(() =>
     defaultSandboxUnits(),
   )
+  const [sandboxFacing, setSandboxFacing] = useState(0)
+  const [sandboxAutoAim, setSandboxAutoAim] = useState(true)
   const historyRef = useRef(new SkillHistory())
   const rafRef = useRef<number | null>(null)
   const lastTsRef = useRef<number | null>(null)
@@ -77,6 +79,8 @@ export default function App() {
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
+    setSandboxFacing(0)
+    setSandboxAutoAim(true)
     bumpHistory((n) => n + 1)
   }, [source])
 
@@ -95,8 +99,9 @@ export default function App() {
       time,
       draft.Logic.Damage ?? 0,
       sandboxUnits,
+      sandboxAutoAim ? null : sandboxFacing,
     )
-  }, [sandboxModel, draft, time, sandboxUnits])
+  }, [sandboxModel, draft, time, sandboxUnits, sandboxAutoAim, sandboxFacing])
 
   const reachedEvents = useMemo(
     () => (playbackModel ? eventsUpTo(playbackModel, time) : []),
@@ -577,6 +582,10 @@ export default function App() {
                     frame={frame}
                     units={sandboxUnits}
                     onUnitsChange={setSandboxUnits}
+                    facing={sandboxAutoAim ? frame.facing : sandboxFacing}
+                    autoAim={sandboxAutoAim}
+                    onFacingChange={setSandboxFacing}
+                    onAutoAimChange={setSandboxAutoAim}
                   />
                 )}
                 {debugTab === 'events' && (

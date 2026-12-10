@@ -736,6 +736,34 @@ button:disabled {
   padding: 2px 8px;
 }
 
+.preview-control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 4px 10px 6px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.preview-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.preview-canvas-wrap.focused {
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -1px;
+}
+
+.preview-canvas-wrap canvas:focus {
+  outline: none;
+}
+
 .event-list {
   margin: 0;
   padding: 0;
