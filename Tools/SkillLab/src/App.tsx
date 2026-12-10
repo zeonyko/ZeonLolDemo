@@ -1,22 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventLog } from './components/EventLog'
-import {
-  Inspector,
-  moduleTabFromNode,
-  type ModuleTab,
-} from './components/Inspector'
+import { ModuleWorkbench } from './components/ModuleWorkbench'
+import { PipelineCanvas } from './components/PipelineCanvas'
 import { Preview2D } from './components/Preview2D'
-import { SkillChain } from './components/SkillChain'
 import { SkillLibrary } from './components/SkillLibrary'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
 import type { ProjectileFile } from './data/projectiles'
 import {
-  activeSemanticNode,
-  buildSemanticChain,
-  type SemanticNode,
-} from './lib/chain'
+  addModuleToSkill,
+  buildPipelineModules,
+  removeModuleFromSkill,
+  semanticIdForModule,
+  type PipelineModuleKind,
+} from './lib/pipeline'
 import { buildPlayback, eventsUpTo } from './sim/playback'
 import {
   buildSandboxModel,
@@ -40,8 +38,9 @@ export default function App() {
   )
   const [draft, setDraft] = useState<SkillConfigFile | null>(null)
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
-  const [moduleTab, setModuleTab] = useState<ModuleTab>('target')
+  const [selectedModule, setSelectedModule] =
+    useState<PipelineModuleKind>('target')
+  const [timelineOpen, setTimelineOpen] = useState(false)
   const [projectileDrafts, setProjectileDrafts] = useState<
     Record<number, ProjectileFile>
   >({})
@@ -69,22 +68,15 @@ export default function App() {
       setDraft(null)
       return
     }
-    setDraft(cloneSkill(source.file))
+    const next = cloneSkill(source.file)
+    setDraft(next)
+    const modules = buildPipelineModules(next)
+    setSelectedModule(modules.includes('judgment') ? 'judgment' : 'target')
     setSelectedClip(null)
-    setSelectedNodeId(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
   }, [source])
-
-  const semanticNodes = useMemo(
-    () => (draft ? buildSemanticChain(draft) : []),
-    [draft],
-  )
-  const activeNode = useMemo(
-    () => activeSemanticNode(semanticNodes, time),
-    [semanticNodes, time],
-  )
 
   const playbackModel = useMemo(
     () => (draft ? buildPlayback(draft) : null),
@@ -116,7 +108,6 @@ export default function App() {
       lastTsRef.current = null
       return
     }
-
     const tick = (ts: number) => {
       if (lastTsRef.current == null) lastTsRef.current = ts
       const dt = (ts - lastTsRef.current) / 1000
@@ -131,7 +122,6 @@ export default function App() {
       })
       rafRef.current = requestAnimationFrame(tick)
     }
-
     rafRef.current = requestAnimationFrame(tick)
     return () => {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
@@ -178,21 +168,30 @@ export default function App() {
 
   function resetFromSource() {
     if (!source) return
-    setDraft(cloneSkill(source.file))
+    const next = cloneSkill(source.file)
+    setDraft(next)
+    setSelectedModule('target')
     setSelectedClip(null)
-    setSelectedNodeId(null)
     setTime(0)
     setPlaying(false)
     setSandboxUnits(defaultSandboxUnits())
+    setProjectileDrafts({})
   }
 
-  function onSelectNode(node: SemanticNode) {
-    setSelectedNodeId(node.id)
-    setModuleTab(moduleTabFromNode(node))
-    setPlaying(false)
-    if (node.time != null) setTime(node.time)
-    if (node.refs[0]) setSelectedClip(node.refs[0])
-    else setSelectedClip(null)
+  function addModule(kind: PipelineModuleKind) {
+    setDraft((prev) => {
+      if (!prev) return prev
+      return addModuleToSkill(prev, kind)
+    })
+    setSelectedModule(kind)
+  }
+
+  function removeModule(kind: PipelineModuleKind) {
+    setDraft((prev) => {
+      if (!prev) return prev
+      return removeModuleFromSkill(prev, kind)
+    })
+    setSelectedModule((cur) => (cur === kind ? 'target' : cur))
   }
 
   if (!draft || !playbackModel || !sandboxModel || !frame || !source) {
@@ -216,10 +215,17 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <strong>技能实验室</strong>
-          <span>时间轴 · {source.fileName}</span>
+          <span>流水线 · {source.fileName}</span>
         </div>
         <div className="pill">{draft.Logic.Name}</div>
         <div className="topbar-actions">
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setTimelineOpen((v) => !v)}
+          >
+            {timelineOpen ? '收起时间轴' : '展开时间轴'}
+          </button>
           <button
             type="button"
             className="ghost"
@@ -236,7 +242,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="workspace">
+      <div className="workspace pipeline-layout">
         <SkillLibrary
           items={catalog}
           selectedId={selectedId}
@@ -245,121 +251,107 @@ export default function App() {
           onSelect={setSelectedId}
         />
 
-        <div className="panel timeline-panel">
-          <div className="panel-title">
-            <span>技能链路 · 时间轴</span>
-            <span className="pill">
-              {showPresentation ? 'Logic + Presentation' : 'Logic only'}
-            </span>
+        <div className="main-column">
+          <div className="panel pipeline-panel">
+            <PipelineCanvas
+              file={draft}
+              selected={selectedModule}
+              onSelect={setSelectedModule}
+              onAdd={addModule}
+              onRemove={removeModule}
+            />
           </div>
 
-          <div className="pipeline-strip">
-            <div className="pipeline-label">语义链路</div>
-            <SkillChain
-              nodes={semanticNodes}
+          <div className="panel workbench-panel">
+            <ModuleWorkbench
+              kind={selectedModule}
+              file={draft}
+              onPatchLogic={patchLogic}
+              onPatchClip={patchClip}
+              projectileDrafts={projectileDrafts}
+              onProjectileDraft={(id, projFile) =>
+                setProjectileDrafts((prev) => ({ ...prev, [id]: projFile }))
+              }
+            />
+          </div>
+
+          {timelineOpen && (
+            <div className="panel timeline-panel compact-timeline">
+              <div className="panel-title">
+                <span>时间轴（时刻微调）</span>
+                <span className="pill">
+                  当前模块 · {semanticIdForModule(selectedModule)}
+                </span>
+              </div>
+              <div className="timeline-toolbar">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    if (time >= duration) setTime(0)
+                    setPlaying((p) => !p)
+                  }}
+                >
+                  {playing ? '暂停' : '播放'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaying(false)
+                    setTime(0)
+                  }}
+                >
+                  停到开头
+                </button>
+                <span className="time-readout">
+                  {time.toFixed(2)}s / {duration.toFixed(2)}s
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration}
+                  step={0.01}
+                  value={time}
+                  onChange={(e) => {
+                    setPlaying(false)
+                    setTime(Number(e.target.value))
+                  }}
+                  style={{ flex: 1 }}
+                />
+              </div>
+              <TimelineEditor
+                file={draft}
+                time={time}
+                selected={selectedClip}
+                showPresentation={showPresentation}
+                onSeek={(t) => {
+                  setPlaying(false)
+                  setTime(t)
+                }}
+                onSelect={setSelectedClip}
+                onMoveClip={(ref, nextTime) =>
+                  patchClip(ref, { Time: nextTime })
+                }
+                onResizeClip={(ref, nextDuration) =>
+                  patchClip(ref, { Duration: nextDuration })
+                }
+              />
+            </div>
+          )}
+
+          <div className="preview-panel">
+            <Preview2D
+              model={sandboxModel}
+              frame={frame}
+              units={sandboxUnits}
+              onUnitsChange={setSandboxUnits}
+            />
+            <EventLog
+              model={playbackModel}
               time={time}
-              activeId={activeNode?.id ?? null}
-              selectedId={selectedNodeId}
-              onSelect={onSelectNode}
-              layout="horizontal"
+              events={reachedEvents}
             />
           </div>
-
-          <div className="timeline-toolbar">
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                if (time >= duration) setTime(0)
-                setPlaying((p) => !p)
-              }}
-            >
-              {playing ? '暂停' : '播放'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPlaying(false)
-                setTime(0)
-              }}
-            >
-              停到开头
-            </button>
-            <span className="time-readout">
-              {time.toFixed(2)}s / {duration.toFixed(2)}s
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={duration}
-              step={0.01}
-              value={time}
-              onChange={(e) => {
-                setPlaying(false)
-                setTime(Number(e.target.value))
-              }}
-              style={{ flex: 1 }}
-            />
-          </div>
-
-          <TimelineEditor
-            file={draft}
-            time={time}
-            selected={selectedClip}
-            showPresentation={showPresentation}
-            onSeek={(t) => {
-              setPlaying(false)
-              setTime(t)
-            }}
-            onSelect={(ref) => {
-              setSelectedClip(ref)
-              if (!ref) return
-              const match = semanticNodes.find((n) =>
-                n.refs.some(
-                  (r) => r.side === ref.side && r.index === ref.index,
-                ),
-              )
-              setSelectedNodeId(match?.id ?? null)
-            }}
-            onMoveClip={(ref, nextTime) => patchClip(ref, { Time: nextTime })}
-            onResizeClip={(ref, nextDuration) =>
-              patchClip(ref, { Duration: nextDuration })
-            }
-          />
-        </div>
-
-        <Inspector
-          file={draft}
-          selected={selectedClip}
-          selectedNodeId={selectedNodeId}
-          time={time}
-          moduleTab={moduleTab}
-          onModuleTab={setModuleTab}
-          onPatchLogic={patchLogic}
-          onPatchClip={patchClip}
-          onSelectNode={onSelectNode}
-          onClearSelection={() => {
-            setSelectedClip(null)
-            setSelectedNodeId(null)
-          }}
-          projectileDrafts={projectileDrafts}
-          onProjectileDraft={(id, projFile) =>
-            setProjectileDrafts((prev) => ({ ...prev, [id]: projFile }))
-          }
-        />
-
-        <div className="preview-panel">
-          <Preview2D
-            model={sandboxModel}
-            frame={frame}
-            units={sandboxUnits}
-            onUnitsChange={setSandboxUnits}
-          />
-          <EventLog
-            model={playbackModel}
-            time={time}
-            events={reachedEvents}
-          />
         </div>
       </div>
     </div>
