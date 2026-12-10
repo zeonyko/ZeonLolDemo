@@ -722,8 +722,16 @@ button:disabled {
   cursor: grabbing;
 }
 
-.preview-reset-view {
+.preview-zoom-readout {
   margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  min-width: 42px;
+  text-align: right;
+}
+
+.preview-reset-view {
   font-size: 11px;
   padding: 2px 8px;
 }

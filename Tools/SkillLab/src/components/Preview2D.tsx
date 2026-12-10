@@ -15,6 +15,8 @@ interface Props {
 }
 
 const BASE_SCALE = 34
+const MIN_SCALE = 12
+const MAX_SCALE = 120
 
 export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -22,6 +24,12 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
   const panDragRef = useRef<{ lastX: number; lastY: number } | null>(null)
   const viewRef = useRef({ panX: 0, panY: 0, scale: BASE_SCALE })
   const drawRef = useRef<() => void>(() => {})
+  const zoomLabelRef = useRef<HTMLSpanElement>(null)
+
+  function syncZoomLabel() {
+    const el = zoomLabelRef.current
+    if (el) el.textContent = `${Math.round((viewRef.current.scale / BASE_SCALE) * 100)}%`
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -257,7 +265,36 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       canvas.classList.remove('panning')
     }
 
+    // Ctrl + 滚轮：以光标为中心缩放视角（类似 Unity Scene）
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      const rect = canvas.getBoundingClientRect()
+      const sx = e.clientX - rect.left
+      const sy = e.clientY - rect.top
+      const w = canvas.clientWidth
+      const h = canvas.clientHeight
+      const before = toWorld(sx, sy, w, h)
+
+      const factor = e.deltaY > 0 ? 0.9 : 1.1
+      const next = Math.min(
+        MAX_SCALE,
+        Math.max(MIN_SCALE, viewRef.current.scale * factor),
+      )
+      if (next === viewRef.current.scale) return
+      viewRef.current.scale = next
+
+      // 保持光标下的世界点不变
+      const oBaseX = w * 0.3
+      const oBaseY = h * 0.55
+      viewRef.current.panX = sx - oBaseX - before.x * next
+      viewRef.current.panY = sy - oBaseY + before.y * next
+      syncZoomLabel()
+      draw()
+    }
+
     resize()
+    syncZoomLabel()
     const ro = new ResizeObserver(resize)
     ro.observe(parent)
     canvas.addEventListener('mousedown', onMouseDown)
@@ -268,6 +305,9 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
     canvas.addEventListener('lostpointercapture', onLostCapture)
     canvas.addEventListener('auxclick', onAuxClick)
     canvas.addEventListener('contextmenu', onContextMenu)
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    // 在 wrap 上也拦，避免浏览器页级 Ctrl+滚轮缩放抢走事件
+    parent.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       ro.disconnect()
       canvas.removeEventListener('mousedown', onMouseDown)
@@ -278,11 +318,14 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       canvas.removeEventListener('lostpointercapture', onLostCapture)
       canvas.removeEventListener('auxclick', onAuxClick)
       canvas.removeEventListener('contextmenu', onContextMenu)
+      canvas.removeEventListener('wheel', onWheel)
+      parent.removeEventListener('wheel', onWheel)
     }
   }, [model, frame, units, onUnitsChange])
 
   function resetView() {
     viewRef.current = { panX: 0, panY: 0, scale: BASE_SCALE }
+    syncZoomLabel()
     drawRef.current()
   }
 
@@ -291,6 +334,9 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       <div className="panel-title">
         <span>运行预览</span>
         <span className="pill">沙盘</span>
+        <span className="preview-zoom-readout" ref={zoomLabelRef}>
+          100%
+        </span>
         <button type="button" className="ghost preview-reset-view" onClick={resetView}>
           复位视角
         </button>
@@ -303,7 +349,7 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
           </span>
         ))}
         <span className="legend-tip">
-          中键拖动画布 · 拖拽单位 · Shift+点切换阵营
+          中键拖动 · Ctrl+滚轮缩放 · 拖拽单位 · Shift+点切换阵营
         </span>
       </div>
       <div className="preview-canvas-wrap">
