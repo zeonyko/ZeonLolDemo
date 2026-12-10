@@ -19,6 +19,8 @@ interface Props {
   facing: number
   autoAim: boolean
   playing?: boolean
+  /** 技能轴外的余波秒数（Buff/弹道收尾，不改 scrubber） */
+  aftermath?: number
   lockedTargetId: string | null
   onFacingChange: (facing: number) => void
   onAutoAimChange: (auto: boolean) => void
@@ -39,6 +41,7 @@ export function Preview2D({
   facing,
   autoAim,
   playing = false,
+  aftermath = 0,
   lockedTargetId,
   onFacingChange,
   onAutoAimChange,
@@ -282,10 +285,9 @@ export function Preview2D({
       ctx.fillStyle = '#3dd6c6'
       ctx.fillText(`t = ${frame.time.toFixed(2)}s`, 18, 46)
       ctx.fillStyle = '#e8eef7'
-      const pastLogic =
-        frame.time > (model.logicDuration ?? frame.duration) + 1e-3
+      const pastLogic = aftermath > 1e-3
       ctx.fillText(
-        pastLogic ? '余波' : frame.lastKey || '—',
+        pastLogic ? `余波 +${aftermath.toFixed(1)}s` : frame.lastKey || '—',
         118,
         46,
       )

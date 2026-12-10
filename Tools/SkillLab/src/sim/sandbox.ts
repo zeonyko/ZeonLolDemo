@@ -250,44 +250,9 @@ export function buildSandboxModel(
     !isSingleTarget && (allowedTargets === 2 || allowedTargets === 3)
   const baseDuration = skillDuration(file)
   const resolve = (id: number) => findProjectile(id, projectileOverrides)
-  // 弹道 / Buff 往往比技能轴更长：预览要播完余波，否则时间停住 Buff 会「冻」在头顶
-  let projectileTail = 0
-  let buffTail = 0
-  const bumpBuff = (at: number, overrideDuration?: number) => {
-    const dur =
-      overrideDuration != null && overrideDuration > 0 ? overrideDuration : 2
-    buffTail = Math.max(buffTail, at + dur)
-  }
-  for (const clip of logicClips) {
-    for (const spawn of clip.Hit?.ProjectileSpawns ?? []) {
-      const logic = resolve(spawn.ProjectileId)?.file.Logic
-      const speed = Math.max(logic?.Speed ?? 14, 1)
-      const maxDistance = logic?.MaxDistance ?? 12
-      const flight = maxDistance / speed
-      projectileTail = Math.max(
-        projectileTail,
-        clip.Time + flight + 0.35,
-      )
-      // 飞过单位才上 Buff，最晚按满程估算
-      for (const b of logic?.HitEffect?.TargetBuffs ?? []) {
-        const od =
-          typeof b === 'object' && b && 'OverrideDuration' in b
-            ? Number((b as { OverrideDuration?: number }).OverrideDuration)
-            : 0
-        bumpBuff(clip.Time + flight, od)
-      }
-    }
-    for (const b of clip.Hit?.CasterBuffs ?? []) {
-      bumpBuff(clip.Time, b.OverrideDuration)
-    }
-    for (const hit of clip.Hit?.ShapeHits ?? []) {
-      for (const b of hit.Effect?.TargetBuffs ?? []) {
-        bumpBuff(clip.Time, b.OverrideDuration)
-      }
-    }
-  }
+  // 预览轴 = 技能本身时长；弹道/Buff 余波用独立 aftermath，不拉长 scrubber
   return {
-    duration: Math.max(baseDuration, projectileTail, buffTail + 0.05),
+    duration: baseDuration,
     logicDuration: baseDuration,
     castRange: file.Logic.CastRange ?? 0,
     allowedTargets,
@@ -424,7 +389,8 @@ export function sampleSandbox(
   /** 锁定目标（普攻/单体）；方向技可忽略 */
   lockedTargetId?: string | null,
 ): SandboxFrame {
-  const t = Math.max(0, Math.min(time, model.duration))
+  // 允许 time > duration：技能轴结束后的余波采样（Buff/弹道收尾）
+  const t = Math.max(0, time)
   const placement = structuredClone(unitsOverride ?? model.baseUnits)
   const units = structuredClone(placement)
   const caster = units.find((u) => u.faction === 'self')!

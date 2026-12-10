@@ -57,9 +57,14 @@ export default function App() {
   const [sandboxFacing, setSandboxFacing] = useState(0)
   const [sandboxAutoAim, setSandboxAutoAim] = useState(true)
   const [lockedTargetId, setLockedTargetId] = useState<string | null>('e1')
+  /** 技能轴结束后的余波（秒）：不拉长 scrubber，只推进 Buff/弹道视觉 */
+  const [aftermath, setAftermath] = useState(0)
+  const [aftermathActive, setAftermathActive] = useState(false)
   const historyRef = useRef(new SkillHistory())
   const rafRef = useRef<number | null>(null)
+  const aftermathRafRef = useRef<number | null>(null)
   const lastTsRef = useRef<number | null>(null)
+  const lastAftermathTsRef = useRef<number | null>(null)
   const [, bumpHistory] = useState(0)
 
   const source = useMemo(
@@ -85,6 +90,8 @@ export default function App() {
     setSelectedClip(null)
     setTime(0)
     setPlaying(false)
+    setAftermath(0)
+    setAftermathActive(false)
     // 站位布局按技能记忆，播放不会清空
     const saved = loadSandboxLayout(source.id)
     const modelHints = buildSandboxModel(source.file)
@@ -121,12 +128,12 @@ export default function App() {
   )
   const frame = useMemo(() => {
     if (!sandboxModel || !draft) return null
-    // 方向技：弹道跟朝向；关自动朝向时用手动 facing
-    // 锁敌技：朝向跟锁定目标（仍可手动覆盖）
+    // scrubber 用技能时间；余波只加在采样时刻上
+    const simTime = Math.min(time, sandboxModel.duration) + aftermath
     const facingOverride = sandboxAutoAim ? null : sandboxFacing
     return sampleSandbox(
       sandboxModel,
-      time,
+      simTime,
       draft.Logic.Damage ?? 0,
       sandboxUnits,
       facingOverride,
@@ -136,11 +143,28 @@ export default function App() {
     sandboxModel,
     draft,
     time,
+    aftermath,
     sandboxUnits,
     sandboxAutoAim,
     sandboxFacing,
     lockedTargetId,
   ])
+
+  function clearAftermath() {
+    setAftermath(0)
+    setAftermathActive(false)
+    lastAftermathTsRef.current = null
+    if (aftermathRafRef.current != null) {
+      cancelAnimationFrame(aftermathRafRef.current)
+      aftermathRafRef.current = null
+    }
+  }
+
+  function beginAftermath() {
+    setAftermath(0)
+    setAftermathActive(true)
+    lastAftermathTsRef.current = null
+  }
 
   const reachedEvents = useMemo(
     () => (playbackModel ? eventsUpTo(playbackModel, time) : []),
@@ -154,6 +178,7 @@ export default function App() {
       lastTsRef.current = null
       return
     }
+    clearAftermath()
     const tick = (ts: number) => {
       if (lastTsRef.current == null) lastTsRef.current = ts
       const dt = (ts - lastTsRef.current) / 1000
@@ -163,6 +188,7 @@ export default function App() {
         if (next >= sandboxModel.duration) {
           if (loopPlay) return 0
           setPlaying(false)
+          beginAftermath()
           return sandboxModel.duration
         }
         return next
@@ -174,6 +200,40 @@ export default function App() {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     }
   }, [playing, sandboxModel, loopPlay])
+
+  // 技能轴结束后：墙钟推进余波，Buff/弹道继续走，不改 scrubber
+  useEffect(() => {
+    if (!aftermathActive || playing || !sandboxModel) {
+      if (aftermathRafRef.current != null) {
+        cancelAnimationFrame(aftermathRafRef.current)
+        aftermathRafRef.current = null
+      }
+      lastAftermathTsRef.current = null
+      return
+    }
+    const tick = (ts: number) => {
+      if (lastAftermathTsRef.current == null) lastAftermathTsRef.current = ts
+      const dt = (ts - lastAftermathTsRef.current) / 1000
+      lastAftermathTsRef.current = ts
+      setAftermath((prev) => prev + dt)
+      aftermathRafRef.current = requestAnimationFrame(tick)
+    }
+    aftermathRafRef.current = requestAnimationFrame(tick)
+    return () => {
+      if (aftermathRafRef.current != null) {
+        cancelAnimationFrame(aftermathRafRef.current)
+      }
+    }
+  }, [aftermathActive, playing, sandboxModel])
+
+  // 余波上已无 Buff、无飞行弹 → 收束
+  useEffect(() => {
+    if (!aftermathActive || !frame) return
+    const liveBolts = frame.projectiles.some((p) => !p.impacted)
+    if (frame.buffs.length === 0 && !liveBolts && aftermath > 0.05) {
+      clearAftermath()
+    }
+  }, [aftermathActive, frame, aftermath])
 
   function commitDraft(mutator: (prev: SkillConfigFile) => SkillConfigFile) {
     setDraft((prev) => {
@@ -425,6 +485,7 @@ export default function App() {
             type="button"
             className="primary"
             onClick={() => {
+              clearAftermath()
               if (time >= duration - 1e-4) setTime(0)
               setPlaying((p) => !p)
             }}
@@ -435,6 +496,7 @@ export default function App() {
             type="button"
             onClick={() => {
               setPlaying(false)
+              clearAftermath()
               setTime(0)
             }}
           >
@@ -450,6 +512,9 @@ export default function App() {
           </button>
           <span className="time-readout">
             {time.toFixed(3)}s / {duration.toFixed(2)}s
+            {aftermathActive
+              ? ` · 余波 +${aftermath.toFixed(2)}s`
+              : ''}
           </span>
         </div>
         <div className="ide-toolbar-actions">
@@ -564,6 +629,7 @@ export default function App() {
                 snapStep={layout.snapStep}
                 onSeek={(t) => {
                   setPlaying(false)
+                  clearAftermath()
                   setTime(t)
                 }}
                 onSelect={setSelectedClip}
@@ -663,14 +729,16 @@ export default function App() {
                     onUnitsChange={(next) => {
                       setSandboxUnits(next)
                       // 改站位时回到开场，避免“播着却看起来没动”
-                      if (playing || time > 0.001) {
+                      if (playing || time > 0.001 || aftermathActive) {
                         setPlaying(false)
+                        clearAftermath()
                         setTime(0)
                       }
                     }}
                     facing={sandboxAutoAim ? frame.facing : sandboxFacing}
                     autoAim={sandboxAutoAim}
                     playing={playing}
+                    aftermath={aftermath}
                     lockedTargetId={lockedTargetId}
                     onFacingChange={setSandboxFacing}
                     onAutoAimChange={setSandboxAutoAim}
