@@ -75,20 +75,49 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       // 网格（随相机平移）
       drawGrid(ctx, w, h, viewRef.current.panX, viewRef.current.panY, scale)
 
-      if (model.castRange > 0) {
-        const caster = frame.units.find((u) => u.id === frame.casterId)
-        const c = screenOf(caster?.x ?? 0, caster?.y ?? 0)
+      const caster = frame.units.find((u) => u.id === frame.casterId)
+      const casterPos = screenOf(caster?.x ?? 0, caster?.y ?? 0)
+
+      // 攻击距离（CastRange）
+      drawCastRange(
+        ctx,
+        casterPos.x,
+        casterPos.y,
+        frame.castRange || model.castRange,
+        scale,
+        frame.facing,
+      )
+
+      // 落地区域
+      for (const area of frame.areas) {
+        const p = screenOf(area.x, area.y)
+        const life = 1 - (frame.time - area.bornAt) / Math.max(area.expiresAt - area.bornAt, 0.01)
         ctx.beginPath()
-        ctx.strokeStyle = 'rgba(61, 214, 198, 0.35)'
-        ctx.setLineDash([4, 4])
-        ctx.arc(c.x, c.y, model.castRange * scale, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(201, 162, 39, ${0.12 + life * 0.16})`
+        ctx.strokeStyle = `rgba(201, 162, 39, ${0.55 + life * 0.35})`
+        ctx.lineWidth = 1.5
+        ctx.arc(p.x, p.y, Math.max(area.radius, 0.3) * scale, 0, Math.PI * 2)
+        ctx.fill()
         ctx.stroke()
-        ctx.setLineDash([])
+        ctx.font = '10px IBM Plex Sans, sans-serif'
+        ctx.fillStyle = 'rgba(232, 238, 247, 0.85)'
+        ctx.textAlign = 'center'
+        ctx.fillText(area.name, p.x, p.y - area.radius * scale - 6)
+        ctx.textAlign = 'start'
       }
 
       for (const active of frame.activeShapes) {
-        const caster = frame.units.find((u) => u.id === frame.casterId)
         if (!caster) continue
+        // 索敌半径（若有）
+        const search = active.hit.Anchor?.SearchRadius ?? 0
+        if (search > 0) {
+          ctx.beginPath()
+          ctx.strokeStyle = 'rgba(110, 168, 254, 0.45)'
+          ctx.setLineDash([3, 5])
+          ctx.arc(casterPos.x, casterPos.y, search * scale, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.setLineDash([])
+        }
         drawShape(
           ctx,
           (x, y) => screenOf(x, y),
@@ -100,19 +129,16 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
         )
       }
 
+      // 子弹轨迹 + 子弹实体
       for (const p of frame.projectiles) {
-        const a = screenOf(p.x0, p.y0)
-        const b = screenOf(p.x1, p.y1)
-        ctx.beginPath()
-        ctx.strokeStyle = 'rgba(240, 166, 110, 0.9)'
-        ctx.moveTo(a.x, a.y)
-        ctx.lineTo(b.x, b.y)
-        ctx.stroke()
+        drawProjectile(ctx, screenOf, p, scale, frame.time)
       }
 
       for (const unit of frame.units) {
         const s = screenOf(unit.x, unit.y)
-        const flashing = frame.flashes.some((f) => f.unitId === unit.id)
+        const flashing = frame.flashes.some(
+          (f) => f.unitId === unit.id && frame.time - f.at < 0.18,
+        )
         drawUnit(ctx, s.x, s.y, unit, flashing)
         const unitBuffs = frame.buffs.filter((b) => b.unitId === unit.id)
         if (unitBuffs.length) {
@@ -128,18 +154,20 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
           ctx.fillText(label, s.x, s.y - 24)
           ctx.textAlign = 'start'
         }
-        const flash = frame.flashes.find((f) => f.unitId === unit.id)
-        if (flash) {
-          ctx.fillStyle = '#ff7a90'
-          ctx.font = 'bold 11px IBM Plex Sans, sans-serif'
-          ctx.fillText(`-${flash.amount}`, s.x + 12, s.y - 8)
-        }
       }
 
-      ctx.fillStyle = 'rgba(11, 14, 19, 0.72)'
-      ctx.fillRect(10, 10, 200, 58)
+      // 掉血飘字（上浮 + 淡出）
+      for (const flash of frame.flashes) {
+        drawDamageFloat(ctx, screenOf, flash, frame.time)
+      }
+
+      // HUD
+      const range = frame.castRange || model.castRange
+      const liveBullets = frame.projectiles.filter((p) => !p.impacted).length
+      ctx.fillStyle = 'rgba(11, 14, 19, 0.78)'
+      ctx.fillRect(10, 10, 220, 74)
       ctx.strokeStyle = '#2a3444'
-      ctx.strokeRect(10, 10, 200, 58)
+      ctx.strokeRect(10, 10, 220, 74)
       ctx.font = '11px IBM Plex Mono, monospace'
       ctx.fillStyle = '#8b98ab'
       ctx.fillText(model.name, 18, 28)
@@ -147,6 +175,12 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
       ctx.fillText(`t = ${frame.time.toFixed(2)}s`, 18, 46)
       ctx.fillStyle = '#e8eef7'
       ctx.fillText(frame.lastKey || '—', 110, 46)
+      ctx.fillStyle = '#8b98ab'
+      ctx.fillText(
+        `射程 ${range.toFixed(1)} · 子弹 ${liveBullets}`,
+        18,
+        66,
+      )
     }
 
     drawRef.current = draw
@@ -348,7 +382,7 @@ export function Preview2D({ model, frame, units, onUnitsChange }: Props) {
           </span>
         ))}
         <span className="legend-tip">
-          中键拖动 · 滚轮缩放 · 拖拽单位 · Shift+点切换阵营
+          中键拖动 · 滚轮缩放 · 拖拽单位 · Shift+点切换阵营 · 青绿圈=攻击距离
         </span>
       </div>
       <div className="preview-canvas-wrap">
@@ -406,6 +440,158 @@ function nextLabel(faction: SandboxUnit['faction'], unit: SandboxUnit): string {
   if (faction === 'ally') return 'A'
   if (faction === 'neutral') return 'N'
   return unit.label
+}
+
+function drawCastRange(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  range: number,
+  scale: number,
+  facing: number,
+) {
+  if (range <= 0) return
+  const r = range * scale
+  ctx.beginPath()
+  ctx.fillStyle = 'rgba(61, 214, 198, 0.08)'
+  ctx.strokeStyle = 'rgba(61, 214, 198, 0.75)'
+  ctx.lineWidth = 1.5
+  ctx.setLineDash([6, 5])
+  ctx.arc(cx, cy, r, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  // 朝向指示线到射程边缘
+  const tipX = cx + Math.cos(facing) * r
+  const tipY = cy - Math.sin(facing) * r
+  ctx.beginPath()
+  ctx.strokeStyle = 'rgba(61, 214, 198, 0.45)'
+  ctx.moveTo(cx, cy)
+  ctx.lineTo(tipX, tipY)
+  ctx.stroke()
+
+  ctx.fillStyle = 'rgba(61, 214, 198, 0.95)'
+  ctx.font = 'bold 11px IBM Plex Sans, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText(`攻击距离 ${range.toFixed(1)}`, tipX, tipY - 8)
+  ctx.textAlign = 'start'
+}
+
+function drawProjectile(
+  ctx: CanvasRenderingContext2D,
+  screenOf: (x: number, y: number) => { x: number; y: number },
+  p: {
+    name: string
+    x0: number
+    y0: number
+    x1: number
+    y1: number
+    x: number
+    y: number
+    progress: number
+    width: number
+    impacted: boolean
+    impactAt: number
+    bornAt: number
+  },
+  scale: number,
+  time: number,
+) {
+  const a = screenOf(p.x0, p.y0)
+  const b = screenOf(p.x1, p.y1)
+  const cur = screenOf(p.x, p.y)
+
+  // 预定弹道虚线
+  ctx.beginPath()
+  ctx.strokeStyle = 'rgba(240, 166, 110, 0.28)'
+  ctx.setLineDash([4, 4])
+  ctx.moveTo(a.x, a.y)
+  ctx.lineTo(b.x, b.y)
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  if (!p.impacted) {
+    // 尾迹
+    const trail = screenOf(
+      p.x - (p.x1 - p.x0) * 0.08,
+      p.y - (p.y1 - p.y0) * 0.08,
+    )
+    const grad = ctx.createLinearGradient(trail.x, trail.y, cur.x, cur.y)
+    grad.addColorStop(0, 'rgba(240, 166, 110, 0)')
+    grad.addColorStop(1, 'rgba(240, 166, 110, 0.95)')
+    ctx.beginPath()
+    ctx.strokeStyle = grad
+    ctx.lineWidth = Math.max(2, p.width * scale)
+    ctx.lineCap = 'round'
+    ctx.moveTo(trail.x, trail.y)
+    ctx.lineTo(cur.x, cur.y)
+    ctx.stroke()
+    ctx.lineWidth = 1
+    ctx.lineCap = 'butt'
+
+    // 子弹头
+    const ang = Math.atan2(-(p.y1 - p.y0), p.x1 - p.x0)
+    ctx.save()
+    ctx.translate(cur.x, cur.y)
+    ctx.rotate(ang)
+    ctx.fillStyle = '#ffd29a'
+    ctx.beginPath()
+    ctx.moveTo(8, 0)
+    ctx.lineTo(-5, 4)
+    ctx.lineTo(-5, -4)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+
+    ctx.font = '9px IBM Plex Sans, sans-serif'
+    ctx.fillStyle = 'rgba(255, 210, 154, 0.9)'
+    ctx.fillText(p.name, cur.x + 10, cur.y - 8)
+  } else {
+    // 命中爆点
+    const age = time - p.impactAt
+    const alpha = Math.max(0, 1 - age / 0.18)
+    const rad = (6 + age * 40) * (0.6 + scale / BASE_SCALE)
+    ctx.beginPath()
+    ctx.strokeStyle = `rgba(255, 122, 144, ${alpha})`
+    ctx.fillStyle = `rgba(255, 122, 144, ${alpha * 0.25})`
+    ctx.arc(b.x, b.y, rad, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  }
+}
+
+function drawDamageFloat(
+  ctx: CanvasRenderingContext2D,
+  screenOf: (x: number, y: number) => { x: number; y: number },
+  flash: {
+    amount: number
+    at: number
+    x: number
+    y: number
+    stack: number
+  },
+  time: number,
+) {
+  const age = Math.max(0, time - flash.at)
+  const life = Math.min(1, age / 0.95)
+  const rise = 18 + life * 36 + flash.stack * 14
+  const alpha = life < 0.15 ? life / 0.15 : Math.max(0, 1 - (life - 0.15) / 0.85)
+  const s = screenOf(flash.x, flash.y)
+  const x = s.x + 6 + flash.stack * 10
+  const y = s.y - 10 - rise
+
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.font = 'bold 15px IBM Plex Sans, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.lineWidth = 3
+  ctx.strokeStyle = 'rgba(11, 14, 19, 0.85)'
+  ctx.strokeText(`-${flash.amount}`, x, y)
+  ctx.fillStyle = '#ff7a90'
+  ctx.fillText(`-${flash.amount}`, x, y)
+  ctx.textAlign = 'start'
+  ctx.restore()
 }
 
 function drawUnit(

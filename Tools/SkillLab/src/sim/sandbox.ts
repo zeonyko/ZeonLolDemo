@@ -1,6 +1,7 @@
+import { buffName } from '../data/buffs'
+import { findProjectile } from '../data/projectiles'
 import type { SkillClip, SkillConfigFile, SkillShapeHitPayload } from '../types/skill'
 import { clipEnd, skillDuration } from '../types/skill'
-import { buffName } from '../data/buffs'
 
 export type Faction = 'self' | 'enemy' | 'ally' | 'neutral'
 
@@ -25,6 +26,10 @@ export interface HitFlash {
   unitId: string
   amount: number
   at: number
+  x: number
+  y: number
+  /** 同帧多段伤害错开 */
+  stack: number
 }
 
 export interface ActiveShape {
@@ -34,17 +39,45 @@ export interface ActiveShape {
   relation: number
 }
 
+export interface LiveProjectile {
+  id: string
+  projectileId: number
+  name: string
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  x: number
+  y: number
+  progress: number
+  bornAt: number
+  impactAt: number
+  width: number
+  impacted: boolean
+}
+
+export interface ActiveArea {
+  name: string
+  x: number
+  y: number
+  radius: number
+  bornAt: number
+  expiresAt: number
+}
+
 export interface SandboxFrame {
   time: number
   duration: number
   units: SandboxUnit[]
   casterId: string
   facing: number
+  castRange: number
   activeShapes: ActiveShape[]
+  areas: ActiveArea[]
   buffs: AppliedBuff[]
   flashes: HitFlash[]
   lastKey: string
-  projectiles: Array<{ x0: number; y0: number; x1: number; y1: number; t: number }>
+  projectiles: LiveProjectile[]
 }
 
 export interface SandboxModel {
@@ -119,12 +152,12 @@ function applyMotion(
 
 function estimateDamage(
   fileDamage: number,
-  hit: SkillShapeHitPayload,
+  hit?: SkillShapeHitPayload | null,
 ): number {
-  const dmg = hit.Effect?.Damage
-  if (!dmg) return fileDamage
+  const dmg = hit?.Effect?.Damage
+  if (!dmg) return Math.max(1, Math.round(fileDamage))
   const base = dmg.BaseDamage > 0 ? dmg.BaseDamage : fileDamage
-  return Math.round(base * (dmg.Coefficient || 1))
+  return Math.max(1, Math.round(base * (dmg.Coefficient || 1)))
 }
 
 function pointInShape(
@@ -155,6 +188,24 @@ function pointInShape(
   return Math.abs(lx) <= hw && Math.abs(ly) <= hh
 }
 
+function pushFlash(
+  flashes: HitFlash[],
+  unit: SandboxUnit,
+  amount: number,
+  at: number,
+): void {
+  const stack = flashes.filter((f) => f.unitId === unit.id && Math.abs(f.at - at) < 0.02)
+    .length
+  flashes.push({
+    unitId: unit.id,
+    amount,
+    at,
+    x: unit.x,
+    y: unit.y,
+    stack,
+  })
+}
+
 export function sampleSandbox(
   model: SandboxModel,
   time: number,
@@ -168,7 +219,9 @@ export function sampleSandbox(
   const buffs: AppliedBuff[] = []
   const flashes: HitFlash[] = []
   const activeShapes: ActiveShape[] = []
-  const projectiles: SandboxFrame['projectiles'] = []
+  const projectiles: LiveProjectile[] = []
+  const areas: ActiveArea[] = []
+  const damagedByProjectile = new Set<string>()
   let lastKey = ''
   let facing = 0
 
@@ -207,7 +260,7 @@ export function sampleSandbox(
         activeShapes.push({
           hit,
           bornAt: clip.Time,
-          expiresAt: clipEnd(clip) + 0.28,
+          expiresAt: clipEnd(clip) + 0.35,
           relation,
         })
         const ox =
@@ -229,7 +282,7 @@ export function sampleSandbox(
           hitCount += 1
           const amount = estimateDamage(baseDamage, hit)
           unit.hp = Math.max(0, unit.hp - amount)
-          flashes.push({ unitId: unit.id, amount, at: clip.Time })
+          pushFlash(flashes, unit, amount, clip.Time)
           for (const b of hit.Effect?.TargetBuffs ?? []) {
             buffs.push({
               unitId: unit.id,
@@ -242,24 +295,94 @@ export function sampleSandbox(
       }
     }
 
+    if (clip.Hit?.AreaSpawns?.length) {
+      for (const area of clip.Hit.AreaSpawns) {
+        const radius =
+          area.Shape?.SizeX ||
+          area.Anchor?.SearchRadius ||
+          1.2
+        const ox =
+          liveCaster.x +
+          Math.cos(facing) * (area.Shape?.OffsetZ || 0) -
+          Math.sin(facing) * (area.Shape?.OffsetX || 0)
+        const oy =
+          liveCaster.y +
+          Math.sin(facing) * (area.Shape?.OffsetZ || 0) +
+          Math.cos(facing) * (area.Shape?.OffsetX || 0)
+        const duration = Math.max(area.Duration || 0.5, 0.2)
+        areas.push({
+          name: area.Name || 'Area',
+          x: ox,
+          y: oy,
+          radius,
+          bornAt: clip.Time,
+          expiresAt: clip.Time + duration,
+        })
+      }
+    }
+
     if (clip.Hit?.ProjectileSpawns?.length) {
-      const target = units.find((u) => u.faction === 'enemy')
-      if (target) {
+      const target =
+        units.find((u) => u.faction === 'enemy') ??
+        units.find((u) => u.id !== casterId)
+      for (let i = 0; i < clip.Hit.ProjectileSpawns.length; i += 1) {
+        const spawn = clip.Hit.ProjectileSpawns[i]
+        const catalog = findProjectile(spawn.ProjectileId)
+        const logic = catalog?.file.Logic
+        const name = logic?.Name || `子弹 ${spawn.ProjectileId}`
+        const speed = Math.max(logic?.Speed ?? 14, 1)
+        const width = Math.max(logic?.Width ?? 0.2, 0.12)
+        const maxDistance = logic?.MaxDistance ?? 12
+
+        const aimX = target?.x ?? liveCaster.x + Math.cos(facing) * 4
+        const aimY = target?.y ?? liveCaster.y + Math.sin(facing) * 4
+        const dx = aimX - liveCaster.x
+        const dy = aimY - liveCaster.y
+        const dist = Math.hypot(dx, dy) || 0.01
+        const travel = Math.min(dist, maxDistance)
+        const dirX = dx / dist
+        const dirY = dy / dist
+        const x1 = liveCaster.x + dirX * travel
+        const y1 = liveCaster.y + dirY * travel
+        const travelTime = travel / speed
+        const impactAt = clip.Time + travelTime
+        const progress = Math.min(1, Math.max(0, (t - clip.Time) / Math.max(travelTime, 0.01)))
+        const x = liveCaster.x + (x1 - liveCaster.x) * progress
+        const y = liveCaster.y + (y1 - liveCaster.y) * progress
+        const id = `p-${clip.index}-${i}-${spawn.ProjectileId}`
+
+        const impacted = t >= impactAt
         projectiles.push({
+          id,
+          projectileId: spawn.ProjectileId,
+          name,
           x0: liveCaster.x,
           y0: liveCaster.y,
-          x1: target.x,
-          y1: target.y,
-          t: clip.Time,
+          x1,
+          y1,
+          x,
+          y,
+          progress,
+          bornAt: clip.Time,
+          impactAt,
+          width,
+          impacted,
         })
-        // approximate lock-on impact shortly after spawn
-        if (t >= clip.Time + 0.12) {
-          flashes.push({
-            unitId: target.id,
-            amount: baseDamage,
-            at: clip.Time + 0.12,
-          })
-          target.hp = Math.max(0, target.hp - baseDamage)
+
+        if (impacted && target && !damagedByProjectile.has(id)) {
+          damagedByProjectile.add(id)
+          const amount =
+            logic?.HitEffect?.Damage != null
+              ? Math.max(
+                  1,
+                  Math.round(
+                    (logic.HitEffect.Damage.BaseDamage || baseDamage) *
+                      (logic.HitEffect.Damage.Coefficient || 1),
+                  ),
+                )
+              : Math.max(1, Math.round(baseDamage))
+          target.hp = Math.max(0, target.hp - amount)
+          pushFlash(flashes, target, amount, impactAt)
         }
       }
     }
@@ -271,10 +394,12 @@ export function sampleSandbox(
     units,
     casterId,
     facing,
-    activeShapes: activeShapes.filter((s) => t <= s.expiresAt),
+    castRange: model.castRange,
+    activeShapes: activeShapes.filter((s) => t <= s.expiresAt && t >= s.bornAt - 1e-4),
+    areas: areas.filter((a) => t <= a.expiresAt && t >= a.bornAt - 1e-4),
     buffs: buffs.filter((b) => t <= b.until),
-    flashes: flashes.filter((f) => t - f.at < 0.45),
+    flashes: flashes.filter((f) => t - f.at >= 0 && t - f.at < 0.95),
     lastKey,
-    projectiles: projectiles.filter((p) => t - p.t < 0.35),
+    projectiles: projectiles.filter((p) => t >= p.bornAt && t <= p.impactAt + 0.18),
   }
 }
