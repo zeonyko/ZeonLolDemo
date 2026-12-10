@@ -683,6 +683,23 @@ button:disabled {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.tab-bar.tabs-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.tab-bar.tabs-5 button {
+  padding: 9px 2px;
+  font-size: 12px;
+}
+
+.module-card {
+  margin: 10px 0 14px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
 .preset-row {
   display: flex;
   flex-wrap: wrap;

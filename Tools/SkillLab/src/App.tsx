@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventLog } from './components/EventLog'
-import { Inspector } from './components/Inspector'
+import {
+  Inspector,
+  moduleTabFromNode,
+  type ModuleTab,
+} from './components/Inspector'
 import { Preview2D } from './components/Preview2D'
 import { SkillChain } from './components/SkillChain'
 import { SkillLibrary } from './components/SkillLibrary'
 import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
 import { loadSkillCatalog } from './data/catalog'
 import { loadLibraryState, saveLibraryState } from './data/folders'
+import type { ProjectileFile } from './data/projectiles'
 import {
   activeSemanticNode,
   buildSemanticChain,
@@ -36,6 +41,10 @@ export default function App() {
   const [draft, setDraft] = useState<SkillConfigFile | null>(null)
   const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [moduleTab, setModuleTab] = useState<ModuleTab>('target')
+  const [projectileDrafts, setProjectileDrafts] = useState<
+    Record<number, ProjectileFile>
+  >({})
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [showPresentation, setShowPresentation] = useState(false)
@@ -179,6 +188,7 @@ export default function App() {
 
   function onSelectNode(node: SemanticNode) {
     setSelectedNodeId(node.id)
+    setModuleTab(moduleTabFromNode(node))
     setPlaying(false)
     if (node.time != null) setTime(node.time)
     if (node.refs[0]) setSelectedClip(node.refs[0])
@@ -323,6 +333,8 @@ export default function App() {
           selected={selectedClip}
           selectedNodeId={selectedNodeId}
           time={time}
+          moduleTab={moduleTab}
+          onModuleTab={setModuleTab}
           onPatchLogic={patchLogic}
           onPatchClip={patchClip}
           onSelectNode={onSelectNode}
@@ -330,6 +342,10 @@ export default function App() {
             setSelectedClip(null)
             setSelectedNodeId(null)
           }}
+          projectileDrafts={projectileDrafts}
+          onProjectileDraft={(id, projFile) =>
+            setProjectileDrafts((prev) => ({ ...prev, [id]: projFile }))
+          }
         />
 
         <div className="preview-panel">
