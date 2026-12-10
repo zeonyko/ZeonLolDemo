@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { EventLog } from './components/EventLog'
+import { Inspector } from './components/Inspector'
+import { Preview2D } from './components/Preview2D'
+import { SkillLibrary } from './components/SkillLibrary'
+import { TimelineEditor, type ClipRef } from './components/TimelineEditor'
+import { loadSkillCatalog } from './data/catalog'
+import {
+  buildPlayback,
+  eventsUpTo,
+  sampleFrame,
+} from './sim/playback'
+import {
+  cloneSkill,
+  skillDuration,
+  type SkillClip,
+  type SkillConfigFile,
+} from './types/skill'
+import './styles/app.css'
+
+const catalog = loadSkillCatalog()
+
+export default function App() {
+  const [selectedId, setSelectedId] = useState<number>(
+    catalog.find((s) => s.id === 11010201)?.id ?? catalog[0]?.id ?? 0,
+  )
+  const [draft, setDraft] = useState<SkillConfigFile | null>(null)
+  const [selectedClip, setSelectedClip] = useState<ClipRef | null>(null)
+  const [time, setTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [showPresentation, setShowPresentation] = useState(true)
+  const rafRef = useRef<number | null>(null)
+  const lastTsRef = useRef<number | null>(null)
+
+  const source = useMemo(
+    () => catalog.find((s) => s.id === selectedId) ?? null,
+    [selectedId],
+  )
+
+  useEffect(() => {
+    if (!source) {
+      setDraft(null)
+      return
+    }
+    setDraft(cloneSkill(source.file))
+    setSelectedClip(null)
+    setTime(0)
+    setPlaying(false)
+  }, [source])
+
+  const model = useMemo(
+    () => (draft ? buildPlayback(draft) : null),
+    [draft],
+  )
+
+  const frame = useMemo(
+    () => (model ? sampleFrame(model, time) : null),
+    [model, time],
+  )
+
+  const reachedEvents = useMemo(
+    () => (model ? eventsUpTo(model, time) : []),
+    [model, time],
+  )
+
+  useEffect(() => {
+    if (!playing || !model) {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+      lastTsRef.current = null
+      return
+    }
+
+    const tick = (ts: number) => {
+      if (lastTsRef.current == null) lastTsRef.current = ts
+      const dt = (ts - lastTsRef.current) / 1000
+      lastTsRef.current = ts
+      setTime((prev) => {
+        const next = prev + dt
+        if (next >= model.duration) {
+          setPlaying(false)
+          return model.duration
+        }
+        return next
+      })
+      rafRef.current = requestAnimationFrame(tick)
+    }
+
+    rafRef.current = requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+    }
+  }, [playing, model])
+
+  function patchLogic(patch: Partial<SkillConfigFile['Logic']>) {
+    setDraft((prev) => {
+      if (!prev) return prev
+      return { ...prev, Logic: { ...prev.Logic, ...patch } }
+    })
+  }
+
+  function patchClip(ref: ClipRef, patch: Partial<SkillClip>) {
+    setDraft((prev) => {
+      if (!prev) return prev
+      if (ref.side === 'logic') {
+        const Clips = prev.Logic.Clips.map((c, i) =>
+          i === ref.index ? { ...c, ...patch } : c,
+        )
+        return { ...prev, Logic: { ...prev.Logic, Clips } }
+      }
+      const Clips = prev.Presentation.Clips.map((c, i) =>
+        i === ref.index ? { ...c, ...patch } : c,
+      )
+      return {
+        ...prev,
+        Presentation: { ...prev.Presentation, Clips },
+      }
+    })
+  }
+
+  function moveClip(ref: ClipRef, nextTime: number) {
+    patchClip(ref, { Time: nextTime })
+  }
+
+  function exportJson() {
+    if (!draft) return
+    const text = `${JSON.stringify(draft, null, 4)}\n`
+    const blob = new Blob([text], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `Skill_${draft.Logic.SkillId}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function resetFromSource() {
+    if (!source) return
+    setDraft(cloneSkill(source.file))
+    setSelectedClip(null)
+    setTime(0)
+    setPlaying(false)
+  }
+
+  if (!draft || !model || !frame || !source) {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <strong>技能实验室</strong>
+            <span>Skill Lab</span>
+          </div>
+        </header>
+        <div className="empty">Config/Skills 下没有可加载的技能</div>
+      </div>
+    )
+  }
+
+  const duration = skillDuration(draft)
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <strong>技能实验室</strong>
+          <span>时间轴 · {source.fileName}</span>
+        </div>
+        <div className="pill">{draft.Logic.Name}</div>
+        <div className="topbar-actions">
+          <button type="button" className="ghost" onClick={() => setShowPresentation((v) => !v)}>
+            {showPresentation ? '隐藏表现轨' : '显示表现轨'}
+          </button>
+          <button type="button" onClick={resetFromSource}>
+            重置
+          </button>
+          <button type="button" className="primary" onClick={exportJson}>
+            导出 JSON
+          </button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <SkillLibrary
+          items={catalog}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
+
+        <div className="panel timeline-panel">
+          <div className="panel-title">
+            <span>时间轴</span>
+            <span className="pill">
+              {showPresentation ? 'Logic + Presentation' : 'Logic only'}
+            </span>
+          </div>
+          <div className="timeline-toolbar">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                if (time >= duration) setTime(0)
+                setPlaying((p) => !p)
+              }}
+            >
+              {playing ? '暂停' : '播放'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false)
+                setTime(0)
+              }}
+            >
+              停到开头
+            </button>
+            <span className="time-readout">
+              {time.toFixed(2)}s / {duration.toFixed(2)}s
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={duration}
+              step={0.01}
+              value={time}
+              onChange={(e) => {
+                setPlaying(false)
+                setTime(Number(e.target.value))
+              }}
+              style={{ flex: 1 }}
+            />
+          </div>
+          <TimelineEditor
+            file={draft}
+            time={time}
+            selected={selectedClip}
+            showPresentation={showPresentation}
+            onSeek={(t) => {
+              setPlaying(false)
+              setTime(t)
+            }}
+            onSelect={setSelectedClip}
+            onMoveClip={moveClip}
+          />
+        </div>
+
+        <Inspector
+          file={draft}
+          selected={selectedClip}
+          onPatchLogic={patchLogic}
+          onPatchClip={patchClip}
+        />
+
+        <div className="preview-panel">
+          <Preview2D model={model} frame={frame} />
+          <EventLog model={model} time={time} events={reachedEvents} />
+        </div>
+      </div>
+    </div>
+  )
+}
