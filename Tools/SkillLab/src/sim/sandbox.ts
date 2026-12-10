@@ -101,7 +101,10 @@ export interface SandboxFrame {
 }
 
 export interface SandboxModel {
+  /** 含弹道/Buff 余波的预览总长 */
   duration: number
+  /** 纯技能时间轴结束（不含余波） */
+  logicDuration: number
   castRange: number
   /** 0 自身 / 1 单体 / 2 落点 / 3 方向 */
   allowedTargets: number
@@ -247,21 +250,45 @@ export function buildSandboxModel(
     !isSingleTarget && (allowedTargets === 2 || allowedTargets === 3)
   const baseDuration = skillDuration(file)
   const resolve = (id: number) => findProjectile(id, projectileOverrides)
-  // 方向弹道可能比时间轴更长，预览要能播完飞过目标的命中
+  // 弹道 / Buff 往往比技能轴更长：预览要播完余波，否则时间停住 Buff 会「冻」在头顶
   let projectileTail = 0
+  let buffTail = 0
+  const bumpBuff = (at: number, overrideDuration?: number) => {
+    const dur =
+      overrideDuration != null && overrideDuration > 0 ? overrideDuration : 2
+    buffTail = Math.max(buffTail, at + dur)
+  }
   for (const clip of logicClips) {
     for (const spawn of clip.Hit?.ProjectileSpawns ?? []) {
       const logic = resolve(spawn.ProjectileId)?.file.Logic
       const speed = Math.max(logic?.Speed ?? 14, 1)
       const maxDistance = logic?.MaxDistance ?? 12
+      const flight = maxDistance / speed
       projectileTail = Math.max(
         projectileTail,
-        clip.Time + maxDistance / speed + 0.35,
+        clip.Time + flight + 0.35,
       )
+      // 飞过单位才上 Buff，最晚按满程估算
+      for (const b of logic?.HitEffect?.TargetBuffs ?? []) {
+        const od =
+          typeof b === 'object' && b && 'OverrideDuration' in b
+            ? Number((b as { OverrideDuration?: number }).OverrideDuration)
+            : 0
+        bumpBuff(clip.Time + flight, od)
+      }
+    }
+    for (const b of clip.Hit?.CasterBuffs ?? []) {
+      bumpBuff(clip.Time, b.OverrideDuration)
+    }
+    for (const hit of clip.Hit?.ShapeHits ?? []) {
+      for (const b of hit.Effect?.TargetBuffs ?? []) {
+        bumpBuff(clip.Time, b.OverrideDuration)
+      }
     }
   }
   return {
-    duration: Math.max(baseDuration, projectileTail),
+    duration: Math.max(baseDuration, projectileTail, buffTail + 0.05),
+    logicDuration: baseDuration,
     castRange: file.Logic.CastRange ?? 0,
     allowedTargets,
     isAutoAttack,

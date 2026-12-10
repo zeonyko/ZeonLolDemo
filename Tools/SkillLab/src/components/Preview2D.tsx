@@ -282,10 +282,19 @@ export function Preview2D({
       ctx.fillStyle = '#3dd6c6'
       ctx.fillText(`t = ${frame.time.toFixed(2)}s`, 18, 46)
       ctx.fillStyle = '#e8eef7'
-      ctx.fillText(frame.lastKey || '—', 118, 46)
+      const pastLogic =
+        frame.time > (model.logicDuration ?? frame.duration) + 1e-3
+      ctx.fillText(
+        pastLogic ? '余波' : frame.lastKey || '—',
+        118,
+        46,
+      )
       ctx.fillStyle = '#8b98ab'
       ctx.fillText(
-        `射程 ${range.toFixed(1)} · 子弹 ${liveBullets}`,
+        `射程 ${range.toFixed(1)} · 子弹 ${liveBullets}` +
+          (frame.buffs.length
+            ? ` · Buff ${frame.buffs.length}`
+            : ''),
         18,
         64,
       )
