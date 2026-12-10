@@ -9,6 +9,7 @@ import {
   ADDABLE_TRACKS,
   CLIP_TEMPLATES,
   DEFAULT_VISIBLE_TRACKS,
+  PHASE_CLIP_COLORS,
   clipBlockColor,
   clipKindHint,
   type ClipTemplate,
@@ -496,21 +497,21 @@ export function TimelineEditor({
       </div>
 
       <div className="phase-legend">
-        <span>阶段轨颜色</span>
+        <span>阶段轨颜色（独立色板）</span>
         <span>
-          <i style={{ background: '#5ad1e8' }} />
+          <i style={{ background: PHASE_CLIP_COLORS.windup }} />
           前摇
         </span>
         <span>
-          <i style={{ background: '#f0a66e' }} />
+          <i style={{ background: PHASE_CLIP_COLORS.hit }} />
           判定
         </span>
         <span>
-          <i style={{ background: '#8fd14f' }} />
+          <i style={{ background: PHASE_CLIP_COLORS.recovery }} />
           后摇
         </span>
         <span>
-          <i style={{ background: '#8b98ab' }} />
+          <i style={{ background: PHASE_CLIP_COLORS.end }} />
           结束
         </span>
       </div>

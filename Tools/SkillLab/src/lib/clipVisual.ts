@@ -1,6 +1,21 @@
 import type { ClipRef, SkillClip } from '../types/skill'
 import { TRACK_META } from '../types/skill'
 
+/**
+ * 阶段轨专用色（故意不与 TRACK_META 其它轨道撞色）：
+ * 动画蓝 / 音频紫 / 特效橙 / 镜头青绿 / 顿帧金 /
+ * 位移粉 / 可取消绿 / 可接招青 / 阶段轨标青色 均避开。
+ */
+export const PHASE_CLIP_COLORS = {
+  windup: '#e8b923', // 前摇 · 琥珀黄
+  hit: '#e63946', // 判定 · 朱红
+  recovery: '#457b9d', // 后摇 · 钢青蓝
+  end: '#6d6875', // 结束 · 灰褐
+  channel: '#2a9d8f', // 引导 · 深青玉
+  charge: '#bc6c25', // 蓄力 · 陶土棕
+  default: '#d4a373', // 其它阶段 · 浅杏
+} as const
+
 /** 阶段轨上按 Key / Hit 区分颜色 */
 export function clipBlockColor(
   clip: SkillClip,
@@ -9,22 +24,22 @@ export function clipBlockColor(
   const trackColor = TRACK_META[clip.Track]?.color ?? '#3dd6c6'
 
   if (side === 'logic' && clip.Track === 10) {
-    if (clip.Hit || clip.Key === 'Hit') return '#f0a66e' // 判定
+    if (clip.Hit || clip.Key === 'Hit') return PHASE_CLIP_COLORS.hit
     switch (clip.Key) {
       case 'Windup':
-        return '#5ad1e8' // 前摇
+        return PHASE_CLIP_COLORS.windup
       case 'Recovery':
-        return '#8fd14f' // 后摇
+        return PHASE_CLIP_COLORS.recovery
       case 'End':
-        return '#8b98ab' // 结束
+        return PHASE_CLIP_COLORS.end
       case 'ChannelStart':
       case 'ChannelEnd':
-        return '#6ea8fe' // 引导
+        return PHASE_CLIP_COLORS.channel
       case 'ChargeStart':
       case 'ChargeRelease':
-        return '#9b8cff' // 蓄力
+        return PHASE_CLIP_COLORS.charge
       default:
-        return '#3dd6c6'
+        return PHASE_CLIP_COLORS.default
     }
   }
 
