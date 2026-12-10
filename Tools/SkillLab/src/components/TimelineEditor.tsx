@@ -632,33 +632,6 @@ export function TimelineEditor({
           </button>
         </div>
       )}
-
-      <div className="clip-picker">
-        <span className="clip-picker-label">Clip 快速定位</span>
-        <div className="clip-picker-row">
-          {[...allClips]
-            .sort((a, b) => a.clip.Time - b.clip.Time)
-            .map(({ clip, ref }) => {
-              const active =
-                selected?.side === ref.side && selected.index === ref.index
-              const color = clipBlockColor(clip, ref.side)
-              return (
-                <button
-                  key={refKey(ref)}
-                  type="button"
-                  className={`clip-chip${active ? ' active' : ''}`}
-                  style={{ borderColor: color }}
-                  onClick={() => {
-                    onSelect(ref)
-                    onSeek(clip.Time)
-                  }}
-                >
-                  {clip.Time.toFixed(2)} {clip.Key || `T${clip.Track}`}
-                </button>
-              )
-            })}
-        </div>
-      </div>
     </div>
   )
 }

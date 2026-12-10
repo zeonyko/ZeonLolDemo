@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ClipQuickJump } from './components/ClipQuickJump'
 import { EventLog } from './components/EventLog'
 import { Preview2D } from './components/Preview2D'
 import { PropertyDock } from './components/PropertyDock'
@@ -680,19 +681,38 @@ export default function App() {
             </div>
           )}
 
-          <Splitter
-            axis="y"
-            title="调整调试区高度"
-            onDrag={(dy) => {
-              if (layout.debugCollapsed) return
-              patchLayout({
-                debugHeight: Math.min(
-                  640,
-                  Math.max(120, layout.debugHeight - dy),
-                ),
-              })
-            }}
-          />
+          {/* 最大化预览时变成「精简时间轴」；平时夹在轨道与场景之间方便边看边跳 */}
+          {!layout.debugCollapsed && (
+            <ClipQuickJump
+              file={draft}
+              time={time}
+              selected={selectedClip}
+              showPresentation={layout.showPresentation}
+              compact={layout.debugMaximized}
+              onSeek={(t) => {
+                setPlaying(false)
+                clearAftermath()
+                setTime(t)
+              }}
+              onSelect={setSelectedClip}
+            />
+          )}
+
+          {!layout.debugMaximized && (
+            <Splitter
+              axis="y"
+              title="调整调试区高度"
+              onDrag={(dy) => {
+                if (layout.debugCollapsed) return
+                patchLayout({
+                  debugHeight: Math.min(
+                    640,
+                    Math.max(120, layout.debugHeight - dy),
+                  ),
+                })
+              }}
+            />
+          )}
 
           <div
             className={`ide-debug${layout.debugCollapsed ? ' collapsed' : ''}${layout.debugMaximized ? ' maximized' : ''}`}
